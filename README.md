@@ -48,7 +48,18 @@ dev_docker/
 ### 1. 환경 설정
 `.env` 파일을 확인하고 필요시 패스워드를 변경하세요.
 
-### 2. 서비스 시작
+### 2. Tibero 초기화 (Tibero 사용 시)
+Tibero는 컨테이너 시작 후 별도로 초기화가 필요합니다:
+
+```bash
+# Tibero 컨테이너 시작
+./scripts/start-db.sh tibero
+
+# Tibero 초기화 및 사용자 생성
+./scripts/init-tibero.sh
+```
+
+### 3. 서비스 시작
 
 #### 편의 스크립트 사용 (권장)
 
@@ -138,9 +149,9 @@ docker-compose down -v
 ### Tibero
 - Host: localhost
 - Port: 18629
-- SID: TIBERO
-- User: tibero
-- Password: tibero123!
+- SID: devdb
+- User: devuser
+- Password: dev123!
 
 ## 초기화 스크립트
 
