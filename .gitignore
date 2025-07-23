@@ -1,0 +1,38 @@
+# Environment variables
+.env
+.env.*
+
+# Data directories
+data/
+
+# Tibero files
+tibero/license/
+tibero/installer/
+tibero/dump/
+*.lic
+*.license
+*.tar.gz
+*.dmp
+*.dat
+
+# IDE files
+.idea/
+*.iml
+.vscode/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Backup files
+*.bak
+*.swp
+*~
+
+# Log files
+*.log
+logs/
+
+# Temporary files
+*.tmp
+temp/
