@@ -35,7 +35,9 @@ RUN yum update -y && \
         procps \
         hostname \
         java-11-openjdk \
-        java-11-openjdk-devel && \
+        java-11-openjdk-devel \
+        gdb \
+        psmisc && \
     yum clean all
 
 # Create tibero user and group
@@ -90,16 +92,15 @@ RUN echo 'export TB_HOME=/opt/tibero' >> /etc/profile.d/tibero.sh && \
     echo 'export JAVA_HOME=/usr/lib/jvm/java-11-openjdk' >> /etc/profile.d/tibero.sh && \
     chmod +x /etc/profile.d/tibero.sh
 
-# Remove docker-entrypoint.sh and keep container running simply
-USER root
+# Copy entrypoint script
+COPY --chown=tibero:dba docker-entrypoint.sh /usr/local/bin/
+RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 
 USER tibero
 
 # Expose Tibero ports
 EXPOSE 8629 8630
 
-# Keep as tibero user
-USER tibero
-
-# Keep container running
-CMD ["tail", "-f", "/dev/null"]
+# Set entrypoint and command
+ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
+CMD ["tibero"]

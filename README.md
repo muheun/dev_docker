@@ -56,7 +56,7 @@ Tibero는 컨테이너 시작 후 별도로 초기화가 필요합니다:
 ./scripts/start-db.sh tibero
 
 # Tibero 초기화 및 사용자 생성
-./scripts/init-tibero.sh
+./scripts/tibero/1.init.sh
 ```
 
 ### 3. 서비스 시작
