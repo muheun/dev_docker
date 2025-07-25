@@ -15,6 +15,19 @@ tibero/dump/
 *.dmp
 *.dat
 
+# Service dump directories
+mariadb/dump/
+postgres/dump/
+redis/dump/
+
+# Database backup files
+*.sql
+*.sql.gz
+*.pgdump
+*.pg_dump
+*.rdb
+*.aof
+
 # IDE files
 .idea/
 *.iml

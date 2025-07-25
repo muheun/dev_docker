@@ -1,6 +1,6 @@
 services:
   redis:
-    image: redis:7-alpine
+    build: ./redis
     container_name: dev-redis
     restart: unless-stopped
     command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD}
