@@ -23,7 +23,7 @@ services:
     volumes:
       - ./data/tibero:/opt/tibero/database
       - ./tibero/init:/opt/tibero/init:ro
-      - ./tibero/dump:/opt/tibero/dump:ro
+      - ./tibero/dump:/opt/tibero/dump
     networks:
       - dev-network
     healthcheck:
