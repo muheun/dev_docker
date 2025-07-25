@@ -16,9 +16,16 @@ echo "=================================================="
 echo "TB_SID: ${TB_SID}"
 echo ""
 
-# 데이터베이스 존재 여부 확인
-if [ -f "${TB_HOME}/config/${TB_SID}.tip" ]; then
-    echo "데이터베이스 설정을 찾았습니다."
+# 데이터베이스 존재 여부 확인 (데이터 디렉토리로 판단)
+if [ -d "${TB_HOME}/database/${TB_SID}" ]; then
+    echo "데이터베이스 디렉토리를 찾았습니다."
+    
+    # tip 파일 확인 및 재생성
+    if [ ! -f "${TB_HOME}/config/${TB_SID}.tip" ]; then
+        echo "tip 파일이 없습니다. 재생성 중..."
+        cd ${TB_HOME}/config && ./gen_tip.sh > /dev/null 2>&1
+        echo "tip 파일이 재생성되었습니다."
+    fi
     
     # 이미 실행 중인지 확인
     if pgrep -f "tbsvr" > /dev/null; then
