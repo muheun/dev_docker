@@ -1,13 +1,14 @@
 services:
   mariadb:
-    image: mariadb:11
+    build: ./mariadb
     container_name: dev-mariadb
     restart: unless-stopped
     command: |
-      --character-set-server=utf8mb4
-      --collation-server=utf8mb4_unicode_ci
-      --lower_case_table_names=1
-      --max_connections=500
+      --character-set-server=${MARIADB_CHARSET:-utf8mb4}
+      --collation-server=${MARIADB_COLLATION:-utf8mb4_unicode_ci}
+      --lower_case_table_names=${MARIADB_LOWER_CASE_TABLE_NAMES:-1}
+      --max_connections=${MARIADB_MAX_CONNECTIONS:-500}
+      --max_allowed_packet=${MARIADB_MAX_ALLOWED_PACKET:-256M}
       --bind-address=0.0.0.0
     environment:
       MYSQL_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD}
@@ -15,6 +16,7 @@ services:
       MYSQL_USER: ${MARIADB_USER}
       MYSQL_PASSWORD: ${MARIADB_PASSWORD}
       MYSQL_ROOT_HOST: '%'
+      TZ: ${MARIADB_TIMEZONE:-Asia/Seoul}
     ports:
       - "${MARIADB_PORT:-13306}:3306"
     volumes:

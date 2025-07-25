@@ -37,7 +37,15 @@ RUN yum update -y && \
         java-11-openjdk \
         java-11-openjdk-devel \
         gdb \
-        psmisc && \
+        psmisc \
+        vim \
+        less \
+        bc && \
+    yum clean all
+
+# Install pv from EPEL repository
+RUN yum install -y epel-release && \
+    yum install -y pv && \
     yum clean all
 
 # Create tibero user and group
@@ -95,6 +103,26 @@ RUN echo 'export TB_HOME=/opt/tibero' >> /etc/profile.d/tibero.sh && \
 # Copy entrypoint script
 COPY --chown=tibero:dba docker-entrypoint.sh /usr/local/bin/
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh
+
+# Add color and alias settings for both root and tibero users
+RUN echo '# Custom aliases' >> /root/.bashrc && \
+    echo 'alias ll="ls -la --color=auto"' >> /root/.bashrc && \
+    echo 'alias l="ls -l --color=auto"' >> /root/.bashrc && \
+    echo 'alias la="ls -A --color=auto"' >> /root/.bashrc && \
+    echo 'alias grep="grep --color=auto"' >> /root/.bashrc && \
+    echo 'alias diff="diff --color=auto"' >> /root/.bashrc && \
+    echo 'export PS1="\[\033[01;32m\]\u@\h\[\033[00m\]:\[\033[01;34m\]\w\[\033[00m\]$ "' >> /root/.bashrc
+
+USER tibero
+
+# Add same settings for tibero user
+RUN echo '# Custom aliases' >> ~/.bashrc && \
+    echo 'alias ll="ls -la --color=auto"' >> ~/.bashrc && \
+    echo 'alias l="ls -l --color=auto"' >> ~/.bashrc && \
+    echo 'alias la="ls -A --color=auto"' >> ~/.bashrc && \
+    echo 'alias grep="grep --color=auto"' >> ~/.bashrc && \
+    echo 'alias diff="diff --color=auto"' >> ~/.bashrc && \
+    echo 'export PS1="\[\033[01;32m\]\u@\h\[\033[00m\]:\[\033[01;34m\]\w\[\033[00m\]$ "' >> ~/.bashrc
 
 USER tibero
 

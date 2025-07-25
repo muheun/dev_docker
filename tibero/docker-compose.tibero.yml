@@ -27,7 +27,7 @@ services:
     networks:
       - dev-network
     healthcheck:
-      test: ["CMD", "sh", "-c", "su - tibero -c 'echo \"SELECT 1 FROM DUAL;\" | tbsql -s sys/tibero > /dev/null 2>&1'"]
+      test: ["CMD", "sh", "-c", "source /etc/profile.d/tibero.sh && echo 'SELECT 1 FROM DUAL;' | tbsql -s sys/tibero > /dev/null 2>&1"]
       interval: 30s
       timeout: 10s
       retries: 5
