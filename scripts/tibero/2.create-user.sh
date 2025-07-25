@@ -72,7 +72,7 @@ if docker exec -it -u root dev-tibero su - tibero -c "echo 'SELECT USER FROM DUA
     echo "  docker exec -it -u root dev-tibero su - tibero -c \"tbsql ${USERNAME}/${PASSWORD}\""
     echo ""
     echo "또는 컨테이너 외부에서:"
-    echo "  tbsql ${USERNAME}/${PASSWORD}@localhost:18629"
+    echo "  tbsql ${USERNAME}/${PASSWORD}@localhost:${TIBERO_PORT:-18629}"
 else
     echo "✗ 연결 테스트 실패."
     echo ""

@@ -18,8 +18,8 @@ services:
     ipc: host
     shm_size: 2g
     ports:
-      - "18629:8629"
-      - "18630:8630"
+      - "${TIBERO_PORT:-18629}:8629"
+      - "${TIBERO_LISTENER_PORT:-18630}:8630"
     volumes:
       - ./data/tibero:/opt/tibero/database
       - ./tibero/init:/opt/tibero/init:ro

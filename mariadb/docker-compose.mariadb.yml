@@ -16,7 +16,7 @@ services:
       MYSQL_PASSWORD: ${MARIADB_PASSWORD}
       MYSQL_ROOT_HOST: '%'
     ports:
-      - "13306:3306"
+      - "${MARIADB_PORT:-13306}:3306"
     volumes:
       - ./data/mariadb:/var/lib/mysql
       - ./mariadb/init:/docker-entrypoint-initdb.d:ro

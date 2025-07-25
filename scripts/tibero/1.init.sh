@@ -116,7 +116,7 @@ if [ $? -eq 0 ]; then
     echo ""
     echo "접속 정보:"
     echo "  호스트: localhost"
-    echo "  포트: 18629"
+    echo "  포트: ${TIBERO_PORT:-18629}"
     echo "  SID: ${TIBERO_SID}"
     echo ""
     echo "사용자 생성:"
