@@ -7,7 +7,7 @@ services:
       --character-set-server=utf8mb4
       --collation-server=utf8mb4_unicode_ci
       --lower_case_table_names=1
-      --max_connections=200
+      --max_connections=500
       --bind-address=0.0.0.0
     environment:
       MYSQL_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD}

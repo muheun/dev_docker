@@ -11,6 +11,21 @@ NC='\033[0m' # No Color
 # 컨테이너 이름
 CONTAINER_NAME="dev-tibero"
 
+# 백업 기본 디렉토리 (환경변수로 변경 가능)
+BACKUP_BASE_DIR="${TIBERO_BACKUP_DIR:-./tibero/dump}"
+
+# .env 파일 로드 (존재하는 경우)
+ENV_FILE="$(dirname "$0")/../.env"
+if [ -f "$ENV_FILE" ]; then
+    # .env 파일에서 TIBERO_ 로 시작하는 변수만 로드
+    export $(grep -E '^TIBERO_' "$ENV_FILE" | xargs)
+fi
+
+# Tibero 환경변수 설정 (기본값 포함)
+TIBERO_SID="${TIBERO_SID:-devdb}"
+TIBERO_USER="${TIBERO_USER:-devuser}"
+TIBERO_PASSWORD="${TIBERO_PASSWORD:-dev123!}"
+
 # 도움말 표시
 show_help() {
     echo -e "${GREEN}Tibero CLI 도구${NC}"
@@ -30,11 +45,28 @@ show_help() {
     echo "  env              - 환경변수 확인"
     echo "  exec <cmd>       - 임의의 명령어 실행 (tibero 사용자)"
     echo ""
+    echo -e "${YELLOW}백업/복원 명령어:${NC}"
+    echo "  backup           - 데이터베이스 백업 (dat 파일)"
+    echo "    backup                     # .env의 사용자 백업"
+    echo "    backup <username>          # 특정 사용자 백업"
+    echo "    backup list                # 백업 목록 보기"
+    echo "  restore          - 데이터베이스 복원"
+    echo "    restore                    # 대화형 복원"
+    echo "    restore <backup_folder>    # 특정 백업 복원"
+    echo ""
+    echo "  백업 위치: ${BACKUP_BASE_DIR}"
+    echo "  환경변수 TIBERO_BACKUP_DIR로 변경 가능"
+    echo ""
     echo "예제:"
     echo "  $0 sql                     # sys 계정으로 SQL 접속"
-    echo "  $0 sql devuser/dev123!     # 특정 사용자로 SQL 접속"
+    echo "  $0 sql otheruser/pass123   # 특정 사용자로 SQL 접속"
     echo "  $0 exec tbstat             # tbstat 명령 실행"
     echo "  $0 logs -f                 # 실시간 로그 보기"
+    echo ""
+    echo "  $0 backup                  # .env의 사용자 백업"
+    echo "  $0 backup otheruser        # 다른 사용자 백업 (패스워드 입력)"
+    echo "  $0 restore                 # 대화형 복원"
+    echo "  $0 restore 20241225_143022_DEVUSER  # 특정 백업 복원"
 }
 
 # 컨테이너 실행 확인
@@ -159,6 +191,282 @@ case "$1" in
             exit 1
         fi
         docker exec -it -u root ${CONTAINER_NAME} su - tibero -c "$*"
+        ;;
+    
+    backup|export)
+        check_container
+        shift
+        
+        # list 명령어 처리
+        if [ "$1" = "list" ]; then
+            echo -e "${GREEN}백업 목록:${NC}"
+            echo ""
+            if [ -d "${BACKUP_BASE_DIR}" ]; then
+                for dir in ${BACKUP_BASE_DIR}/*/; do
+                    if [ -d "$dir" ]; then
+                        dirname=$(basename "$dir")
+                        # 백업 정보 파일이 있으면 읽기
+                        if [ -f "${dir}backup_info.json" ]; then
+                            SIZE=$(du -sh "$dir" | cut -f1)
+                            echo "  $dirname (크기: $SIZE)"
+                        else
+                            # 폴더만 있는 경우
+                            echo "  $dirname"
+                        fi
+                    fi
+                done 2>/dev/null || echo "백업이 없습니다."
+            else
+                echo "백업 디렉토리가 없습니다."
+            fi
+            exit 0
+        fi
+        
+        # 사용자명 확인 (기본값: .env의 TIBERO_USER)
+        USERNAME="${1:-$TIBERO_USER}"
+        
+        # 패스워드 설정
+        if [ "$USERNAME" = "$TIBERO_USER" ]; then
+            # .env의 사용자인 경우 .env의 패스워드 사용
+            USER_PASSWORD="$TIBERO_PASSWORD"
+        else
+            # 다른 사용자인 경우 패스워드 입력
+            echo -e "${YELLOW}사용자 $USERNAME의 패스워드를 입력하세요:${NC}"
+            read -s USER_PASSWORD
+            echo ""
+        fi
+        
+        # 백업 폴더 생성
+        TIMESTAMP=$(date +%Y%m%d_%H%M%S)
+        BACKUP_DIR="${BACKUP_BASE_DIR}/${TIMESTAMP}_${USERNAME}"
+        mkdir -p "${BACKUP_DIR}"
+        
+        echo -e "${BLUE}백업 시작: ${USERNAME}${NC}"
+        echo "백업 위치: ${BACKUP_DIR}"
+        echo ""
+        
+        # 1. 바이너리 백업 (dat 파일)
+        echo -e "${YELLOW}1. 바이너리 백업 중...${NC}"
+        
+        # 백업 폴더명에서 타임스탬프 추출
+        BACKUP_TIMESTAMP=$(basename "${BACKUP_DIR}")
+        
+        # tbexport 실행 (고유한 파일명 사용)
+        docker exec -u root ${CONTAINER_NAME} su - tibero -c "
+            tbexport username=${USERNAME} password=${USER_PASSWORD} sid=${TIBERO_SID} \
+            file=/opt/tibero/dump/backup_${BACKUP_TIMESTAMP}.dat \
+            log=/opt/tibero/dump/backup_${BACKUP_TIMESTAMP}.log \
+            USER=${USERNAME}
+        "
+        
+        if [ $? -eq 0 ]; then
+            # 백업 파일을 올바른 위치로 이동
+            mv "./tibero/dump/backup_${BACKUP_TIMESTAMP}.dat" "${BACKUP_DIR}/backup.dat"
+            mv "./tibero/dump/backup_${BACKUP_TIMESTAMP}.log" "${BACKUP_DIR}/backup.log"
+            
+            echo -e "${GREEN}✓ 바이너리 백업 완료${NC}"
+        else
+            echo -e "${RED}✗ 바이너리 백업 실패${NC}"
+            # 로그 내용 표시
+            cat "./tibero/dump/backup_${BACKUP_TIMESTAMP}.log" 2>/dev/null | tail -20
+            exit 1
+        fi
+        
+        # 2. 백업 정보 파일 생성
+        echo ""
+        echo -e "${YELLOW}2. 백업 정보 생성 중...${NC}"
+        
+        cat > "${BACKUP_DIR}/backup_info.json" << EOF
+{
+  "backup_date": "$(date -Iseconds)",
+  "username": "${USERNAME}",
+  "backup_type": "full_user",
+  "tibero_version": "7.2.3",
+  "backup_dir": "${BACKUP_DIR}",
+  "files": {
+    "binary": "backup.dat",
+    "log": "backup.log"
+  }
+}
+EOF
+        
+        # 임시 파일 정리는 이미 완료됨
+        
+        echo ""
+        echo -e "${GREEN}✓ 백업이 완료되었습니다!${NC}"
+        echo "백업 위치: ${BACKUP_DIR}"
+        echo ""
+        echo "백업 내용:"
+        ls -la "${BACKUP_DIR}/"
+        ;;
+    
+    restore|import)
+        check_container
+        shift
+        
+        # 백업 폴더가 지정되지 않은 경우 - 대화형 모드
+        if [ -z "$1" ]; then
+            echo -e "${GREEN}사용 가능한 백업:${NC}"
+            echo ""
+            
+            if [ ! -d "${BACKUP_BASE_DIR}" ]; then
+                echo -e "${RED}백업 디렉토리가 없습니다.${NC}"
+                echo "먼저 백업을 수행하세요: $0 backup <username>"
+                exit 1
+            fi
+            
+            # 백업 폴더 목록
+            BACKUP_DIRS=()
+            i=1
+            for dir in ${BACKUP_BASE_DIR}/*/; do
+                if [ -d "$dir" ] && [ -f "${dir}backup_info.json" ]; then
+                    dirname=$(basename "$dir")
+                    SIZE=$(du -sh "$dir" | cut -f1)
+                    # backup_info.json에서 정보 읽기
+                    USERNAME=$(grep '"username"' "${dir}backup_info.json" | cut -d'"' -f4)
+                    DATE=$(grep '"backup_date"' "${dir}backup_info.json" | cut -d'"' -f4)
+                    
+                    echo "  $i) $dirname"
+                    echo "     사용자: $USERNAME, 크기: $SIZE"
+                    echo "     날짜: $DATE"
+                    echo ""
+                    
+                    BACKUP_DIRS+=("$dirname")
+                    i=$((i + 1))
+                fi
+            done
+            
+            if [ ${#BACKUP_DIRS[@]} -eq 0 ]; then
+                echo -e "${RED}백업이 없습니다.${NC}"
+                exit 1
+            fi
+            
+            read -p "복원할 백업 번호를 선택하세요 (취소: 0): " BACKUP_NUM
+            
+            if [ "$BACKUP_NUM" = "0" ] || [ -z "$BACKUP_NUM" ]; then
+                echo "복원이 취소되었습니다."
+                exit 0
+            fi
+            
+            if [ "$BACKUP_NUM" -lt 1 ] || [ "$BACKUP_NUM" -gt ${#BACKUP_DIRS[@]} ]; then
+                echo -e "${RED}잘못된 선택입니다.${NC}"
+                exit 1
+            fi
+            
+            BACKUP_FOLDER="${BACKUP_DIRS[$((BACKUP_NUM-1))]}"
+            
+            echo ""
+            echo -e "${YELLOW}선택된 백업: ${BACKUP_FOLDER}${NC}"
+            echo "복원 옵션:"
+            echo "  1) 전체 복원 (동일 사용자)"
+            echo "  2) 사용자 재매핑 복원"
+            read -p "선택하세요 (1-2, 취소: 0): " RESTORE_OPTION
+            
+            case "$RESTORE_OPTION" in
+                1) RESTORE_MODE="full" ;;
+                2) 
+                    read -p "원본 사용자: " FROM_USER
+                    read -p "대상 사용자: " TO_USER
+                    RESTORE_MODE="remap"
+                    ;;
+                0|"")
+                    echo "복원이 취소되었습니다."
+                    exit 0
+                    ;;
+                *)
+                    echo -e "${RED}잘못된 선택입니다.${NC}"
+                    exit 1
+                    ;;
+            esac
+        else
+            BACKUP_FOLDER="$1"
+            shift
+            RESTORE_MODE="${1:-full}"
+        fi
+        
+        # 백업 폴더 확인
+        BACKUP_PATH="${BACKUP_BASE_DIR}/${BACKUP_FOLDER}"
+        if [ ! -d "$BACKUP_PATH" ]; then
+            echo -e "${RED}오류: 백업 폴더를 찾을 수 없습니다: ${BACKUP_FOLDER}${NC}"
+            echo "사용 가능한 백업: $0 backup list"
+            exit 1
+        fi
+        
+        # 백업 정보 읽기
+        if [ -f "${BACKUP_PATH}/backup_info.json" ]; then
+            BACKUP_USER=$(grep '"username"' "${BACKUP_PATH}/backup_info.json" | cut -d'"' -f4)
+        fi
+        
+        echo ""
+        case "$RESTORE_MODE" in
+            remap)
+                echo -e "${BLUE}사용자 재매핑 복원: ${FROM_USER} → ${TO_USER}${NC}"
+                echo "백업: ${BACKUP_FOLDER}"
+                
+                # dat 파일을 컨테이너로 복사
+                docker cp "${BACKUP_PATH}/backup.dat" ${CONTAINER_NAME}:/opt/tibero/dump/restore_temp.dat
+                
+                # 대상 사용자 패스워드 입력
+                echo -e "${YELLOW}대상 사용자 ${TO_USER}의 패스워드를 입력하세요:${NC}"
+                read -s TO_PASSWORD
+                echo ""
+                
+                LOG_FILE="restore_$(date +%Y%m%d_%H%M%S).log"
+                docker exec -u root ${CONTAINER_NAME} su - tibero -c "
+                    tbimport username=${TO_USER} password=${TO_PASSWORD} sid=${TIBERO_SID} \
+                    file=/opt/tibero/dump/restore_temp.dat \
+                    log=/opt/tibero/dump/${LOG_FILE} \
+                    fromuser=${FROM_USER} touser=${TO_USER} \
+                    ignore=y
+                "
+                
+                # 임시 파일 정리
+                docker exec ${CONTAINER_NAME} rm -f /opt/tibero/dump/restore_temp.dat
+                ;;
+            
+            full|*)
+                echo -e "${BLUE}전체 복원 시작...${NC}"
+                echo "백업: ${BACKUP_FOLDER}"
+                echo "원본 사용자: ${BACKUP_USER}"
+                
+                # dat 파일을 컨테이너로 복사
+                docker cp "${BACKUP_PATH}/backup.dat" ${CONTAINER_NAME}:/opt/tibero/dump/restore_temp.dat
+                
+                # 사용자 패스워드 입력 받기
+                if [ "$BACKUP_USER" != "$TIBERO_USER" ]; then
+                    echo -e "${YELLOW}사용자 $BACKUP_USER의 패스워드를 입력하세요:${NC}"
+                    read -s RESTORE_PASSWORD
+                    echo ""
+                else
+                    RESTORE_PASSWORD="$TIBERO_PASSWORD"
+                fi
+                
+                LOG_FILE="restore_$(date +%Y%m%d_%H%M%S).log"
+                docker exec -u root ${CONTAINER_NAME} su - tibero -c "
+                    tbimport username=${BACKUP_USER} password=${RESTORE_PASSWORD} sid=${TIBERO_SID} \
+                    file=/opt/tibero/dump/restore_temp.dat \
+                    log=/opt/tibero/dump/${LOG_FILE} \
+                    USER=${BACKUP_USER} \
+                    ignore=y
+                "
+                
+                # 로그 파일 호스트로 복사
+                docker cp ${CONTAINER_NAME}:/opt/tibero/dump/${LOG_FILE} "${BACKUP_PATH}/${LOG_FILE}" 2>/dev/null
+                
+                # 임시 파일 정리
+                docker exec ${CONTAINER_NAME} rm -f /opt/tibero/dump/restore_temp.dat
+                ;;
+        esac
+        
+        if [ $? -eq 0 ]; then
+            echo ""
+            echo -e "${GREEN}✓ 복원이 완료되었습니다${NC}"
+        else
+            echo ""
+            echo -e "${RED}✗ 복원 중 오류가 발생했습니다${NC}"
+            if [ -f "${BACKUP_PATH}/${LOG_FILE}" ]; then
+                echo "로그 확인: ${BACKUP_PATH}/${LOG_FILE}"
+            fi
+        fi
         ;;
     
     "")
