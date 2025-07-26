@@ -77,13 +77,13 @@ jdbc:tibero:thin:@localhost:18629:devdb
 ### 데이터 임포트
 ```bash
 # dump 파일을 tibero/dump 디렉토리에 복사 후
-docker exec -it dev-tibero /opt/tibero/init/import-data.sh data.dat
+docker exec -it dev-tibero /opt/tibero/init/import-data.sh backup.dat
 
 # 특정 사용자 데이터만 임포트
-USER=APP_USER docker exec -it dev-tibero /opt/tibero/init/import-data.sh data.dat user
+USER=APP_USER docker exec -it dev-tibero /opt/tibero/init/import-data.sh backup.dat user
 
 # 테이블 단위 임포트
-TABLES=EMP,DEPT docker exec -it dev-tibero /opt/tibero/init/import-data.sh data.dat table
+TABLES=EMP,DEPT docker exec -it dev-tibero /opt/tibero/init/import-data.sh backup.dat table
 ```
 
 ### 데이터 익스포트
