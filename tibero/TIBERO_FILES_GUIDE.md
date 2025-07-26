@@ -47,7 +47,7 @@ mkdir -p tibero/installer tibero/dump
 # 파일 복사 (예시)
 cp ~/Downloads/tibero7.2.3.tar.gz tibero/installer/
 cp ~/Downloads/license.xml tibero/license/
-cp ~/backup/data.dat tibero/dump/
+cp ~/backup/backup.dat tibero/dump/
 ```
 
 ### 2. Docker 이미지 빌드
@@ -68,31 +68,31 @@ docker-compose -f docker-compose.yml -f tibero/docker-compose.tibero.yml up -d
 docker exec -it dev-tibero bash
 
 # 전체 데이터베이스 import
-tbimport username=tibero password=tibero123! sid=TIBERO file=/opt/tibero/dump/data.dat full=y
+tbimport username=tibero password=tibero123! sid=TIBERO file=/opt/tibero/dump/backup.dat full=y
 
 # 특정 사용자 데이터만 import
-tbimport username=tibero password=tibero123! sid=TIBERO file=/opt/tibero/dump/data.dat user=APP_USER
+tbimport username=tibero password=tibero123! sid=TIBERO file=/opt/tibero/dump/backup.dat user=APP_USER
 
 # 특정 테이블만 import
-tbimport username=tibero password=tibero123! sid=TIBERO file=/opt/tibero/dump/data.dat table=EMPLOYEES,DEPARTMENTS
+tbimport username=tibero password=tibero123! sid=TIBERO file=/opt/tibero/dump/backup.dat table=EMPLOYEES,DEPARTMENTS
 
 # 사용자 변경하여 import (예: PROD_USER -> DEV_USER)
-tbimport username=tibero password=tibero123! sid=TIBERO file=/opt/tibero/dump/data.dat fromuser=PROD_USER touser=DEV_USER
+tbimport username=tibero password=tibero123! sid=TIBERO file=/opt/tibero/dump/backup.dat fromuser=PROD_USER touser=DEV_USER
 ```
 
 #### 방법 2: Import 스크립트 사용 (권장)
 ```bash
 # 컨테이너 외부에서 실행
-docker exec dev-tibero /opt/tibero/scripts/import-data.sh data.dat
+docker exec dev-tibero /opt/tibero/scripts/import-data.sh backup.dat
 
 # Full import
-docker exec dev-tibero /opt/tibero/scripts/import-data.sh data.dat full
+docker exec dev-tibero /opt/tibero/scripts/import-data.sh backup.dat full
 
 # User mode import
-docker exec -e USER=APP_USER dev-tibero /opt/tibero/scripts/import-data.sh data.dat user
+docker exec -e USER=APP_USER dev-tibero /opt/tibero/scripts/import-data.sh backup.dat user
 
 # Table mode import
-docker exec -e TABLES=EMPLOYEES,DEPARTMENTS dev-tibero /opt/tibero/scripts/import-data.sh data.dat table
+docker exec -e TABLES=EMPLOYEES,DEPARTMENTS dev-tibero /opt/tibero/scripts/import-data.sh backup.dat table
 ```
 
 #### Import 옵션 설명
@@ -112,19 +112,19 @@ docker exec -e TABLES=EMPLOYEES,DEPARTMENTS dev-tibero /opt/tibero/scripts/impor
 ### 1. 문자셋 관련 오류
 ```bash
 # Import 시 문자셋 지정
-tbimport username=tibero password=tibero123! sid=TIBERO file=data.dat charset=UTF8
+tbimport username=tibero password=tibero123! sid=TIBERO file=backup.dat charset=UTF8
 ```
 
 ### 2. 권한 오류
 ```bash
 # DBA 권한이 있는 사용자로 import
-tbimport username=sys password=tibero sid=TIBERO file=data.dat full=y as_sysdba=y
+tbimport username=sys password=tibero sid=TIBERO file=backup.dat full=y as_sysdba=y
 ```
 
 ### 3. 테이블스페이스 오류
 ```bash
 # 테이블스페이스 재매핑
-tbimport username=tibero password=tibero123! sid=TIBERO file=data.dat remap_tablespace=PROD_TBS:DEV_TBS
+tbimport username=tibero password=tibero123! sid=TIBERO file=backup.dat remap_tablespace=PROD_TBS:DEV_TBS
 ```
 
 ### 4. 대용량 파일 Import

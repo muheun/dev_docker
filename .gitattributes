@@ -1,0 +1,77 @@
+# Git 파일 속성 설정
+# 모든 텍스트 파일은 LF 라인 엔딩 사용
+* text=auto eol=lf
+
+# 쉘 스크립트는 항상 LF 라인 엔딩 사용
+*.sh text eol=lf
+*.bash text eol=lf
+
+# Docker 관련 파일들도 LF 라인 엔딩 사용
+Dockerfile text eol=lf
+docker-compose*.yml text eol=lf
+docker-compose*.yaml text eol=lf
+.dockerignore text eol=lf
+
+# 설정 파일들
+.env text eol=lf
+*.conf text eol=lf
+*.cfg text eol=lf
+*.ini text eol=lf
+*.json text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+
+# 소스 코드 파일들
+*.sql text eol=lf
+*.py text eol=lf
+*.js text eol=lf
+*.ts text eol=lf
+*.java text eol=lf
+*.c text eol=lf
+*.cpp text eol=lf
+*.h text eol=lf
+
+# 문서 파일들
+*.md text eol=lf
+*.txt text eol=lf
+*.rst text eol=lf
+LICENSE text eol=lf
+README text eol=lf
+
+# Windows 배치 파일은 CRLF 필요
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# Git 관련 파일
+.gitignore text eol=lf
+.gitattributes text eol=lf
+
+# 추가 텍스트 파일
+*.xml text eol=lf
+*.properties text eol=lf
+
+# 바이너리 파일들은 변환하지 않음
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.zip binary
+*.gz binary
+*.tar binary
+*.tar.gz binary
+*.jar binary
+*.war binary
+*.exe binary
+*.dll binary
+*.so binary
+*.dylib binary
+
+# 웹 폰트 파일
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.eot binary
+*.otf binary

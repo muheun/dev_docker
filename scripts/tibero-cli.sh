@@ -207,8 +207,24 @@ case "$1" in
                         dirname=$(basename "$dir")
                         # 백업 정보 파일이 있으면 읽기
                         if [ -f "${dir}backup_info.json" ]; then
-                            SIZE=$(du -sh "$dir" | cut -f1)
-                            echo "  $dirname (크기: $SIZE)"
+                            # 실제 백업 파일 크기 확인
+                            if [ -f "${dir}backup.dat" ]; then
+                                ACTUAL_SIZE=$(du -h "${dir}backup.dat" | cut -f1)
+                                DIR_SIZE=$(du -sh "$dir" | cut -f1)
+                                
+                                # JSON에서 사용자 이름과 날짜 읽기
+                                USERNAME=$(grep '"username"' "${dir}backup_info.json" | cut -d'"' -f4)
+                                DATE=$(grep '"backup_date"' "${dir}backup_info.json" | cut -d'"' -f4 | cut -d'T' -f1)
+                                
+                                echo "  $dirname"
+                                echo "    사용자: $USERNAME"
+                                echo "    날짜: $DATE"
+                                echo "    백업 파일: $ACTUAL_SIZE (디렉토리 전체: $DIR_SIZE)"
+                                echo ""
+                            else
+                                echo "  $dirname - ${RED}백업 파일 없음!${NC}"
+                                echo ""
+                            fi
                         else
                             # 폴더만 있는 경우
                             echo "  $dirname"
@@ -275,6 +291,9 @@ case "$1" in
         echo ""
         echo -e "${YELLOW}2. 백업 정보 생성 중...${NC}"
         
+        # 백업 파일 크기 확인
+        BACKUP_SIZE=$(du -h "${BACKUP_DIR}/backup.dat" 2>/dev/null | cut -f1 || echo "N/A")
+        
         cat > "${BACKUP_DIR}/backup_info.json" << EOF
 {
   "backup_date": "$(date -Iseconds)",
@@ -282,6 +301,7 @@ case "$1" in
   "backup_type": "full_user",
   "tibero_version": "7.2.3",
   "backup_dir": "${BACKUP_DIR}",
+  "backup_size": "${BACKUP_SIZE}",
   "files": {
     "binary": "backup.dat",
     "log": "backup.log"
@@ -320,13 +340,21 @@ EOF
             for dir in ${BACKUP_BASE_DIR}/*/; do
                 if [ -d "$dir" ] && [ -f "${dir}backup_info.json" ]; then
                     dirname=$(basename "$dir")
-                    SIZE=$(du -sh "$dir" | cut -f1)
                     # backup_info.json에서 정보 읽기
                     USERNAME=$(grep '"username"' "${dir}backup_info.json" | cut -d'"' -f4)
                     DATE=$(grep '"backup_date"' "${dir}backup_info.json" | cut -d'"' -f4)
                     
+                    # 실제 파일 크기 확인
+                    if [ -f "${dir}backup.dat" ]; then
+                        ACTUAL_SIZE=$(du -h "${dir}backup.dat" | cut -f1)
+                        SIZE_INFO="백업 파일: $ACTUAL_SIZE"
+                    else
+                        SIZE_INFO="${RED}백업 파일 없음!${NC}"
+                    fi
+                    
                     echo "  $i) $dirname"
-                    echo "     사용자: $USERNAME, 크기: $SIZE"
+                    echo "     사용자: $USERNAME"
+                    echo "     $SIZE_INFO"
                     echo "     날짜: $DATE"
                     echo ""
                     
@@ -389,6 +417,29 @@ EOF
             echo -e "${RED}오류: 백업 폴더를 찾을 수 없습니다: ${BACKUP_FOLDER}${NC}"
             echo "사용 가능한 백업: $0 backup list"
             exit 1
+        fi
+        
+        # 백업 파일 존재 확인
+        if [ ! -f "${BACKUP_PATH}/backup.dat" ]; then
+            echo -e "${RED}오류: 백업 파일이 없습니다: ${BACKUP_PATH}/backup.dat${NC}"
+            exit 1
+        fi
+        
+        # 백업 파일 크기 확인
+        FILE_SIZE=$(stat -c%s "${BACKUP_PATH}/backup.dat" 2>/dev/null || stat -f%z "${BACKUP_PATH}/backup.dat" 2>/dev/null)
+        if [ -n "$FILE_SIZE" ] && [ "$FILE_SIZE" -gt 0 ]; then
+            FILE_SIZE_MB=$(awk "BEGIN {printf \"%.2f\", $FILE_SIZE / 1048576}")
+        else
+            FILE_SIZE_MB="0"
+        fi
+        
+        if [ "$FILE_SIZE_MB" = "0" ]; then
+            echo -e "${YELLOW}경고: 백업 파일 크기가 0입니다!${NC}"
+            read -p "계속하시겠습니까? (yes/no): " CONFIRM
+            if [ "$CONFIRM" != "yes" ]; then
+                echo "복원이 취소되었습니다."
+                exit 0
+            fi
         fi
         
         # 백업 정보 읽기
