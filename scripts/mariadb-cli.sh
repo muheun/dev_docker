@@ -8,27 +8,27 @@ YELLOW='\033[1;33m'
 BLUE='\033[0;34m'
 NC='\033[0m' # No Color
 
-# 컨테이너 이름
-CONTAINER_NAME="dev-mariadb"
-
-# 백업 기본 디렉토리 (환경변수로 변경 가능)
-BACKUP_BASE_DIR="${MARIADB_BACKUP_DIR:-./mariadb/dump}"
-
 # .env 파일 로드 (존재하는 경우)
 ENV_FILE="$(dirname "$0")/../.env"
 if [ -f "$ENV_FILE" ]; then
-    # .env 파일에서 MARIADB_ 로 시작하는 변수만 로드
-    export $(grep -E '^MARIADB_' "$ENV_FILE" | xargs)
+    # .env 파일에서 MARIADB1_ 로 시작하는 변수만 로드
+    export $(grep -E '^MARIADB1_' "$ENV_FILE" | xargs)
 fi
 
+# 컨테이너 이름
+CONTAINER_NAME="${MARIADB1_CONTAINER_NAME:-dev-mariadb1}"
+
+# 백업 기본 디렉토리 (환경변수로 변경 가능)
+BACKUP_BASE_DIR="${MARIADB1_BACKUP_DIR:-./mariadb/dump}"
+
 # MariaDB 환경변수 설정 (기본값 포함)
-MARIADB_ROOT_PASSWORD="${MARIADB_ROOT_PASSWORD:-root123!}"
-MARIADB_DATABASE="${MARIADB_DATABASE:-devdb}"
-MARIADB_USER="${MARIADB_USER:-devuser}"
-MARIADB_PASSWORD="${MARIADB_PASSWORD:-dev123!}"
-MARIADB_PORT="${MARIADB_PORT:-13306}"
-MARIADB_CHARSET="${MARIADB_CHARSET:-utf8mb4}"
-MARIADB_COLLATION="${MARIADB_COLLATION:-utf8mb4_unicode_ci}"
+MARIADB_ROOT_PASSWORD="${MARIADB1_ROOT_PASSWORD:-root123!}"
+MARIADB_DATABASE="${MARIADB1_DATABASE:-devdb}"
+MARIADB_USER="${MARIADB1_USER:-devuser}"
+MARIADB_PASSWORD="${MARIADB1_PASSWORD:-dev123!}"
+MARIADB_PORT="${MARIADB1_PORT:-13306}"
+MARIADB_CHARSET="${MARIADB1_CHARSET:-utf8mb4}"
+MARIADB_COLLATION="${MARIADB1_COLLATION:-utf8mb4_unicode_ci}"
 
 # 도움말 표시
 show_help() {
@@ -36,38 +36,24 @@ show_help() {
     echo ""
     echo "사용법: $0 <명령어> [옵션...]"
     echo ""
-    echo "명령어:"
-    echo "  shell, sh        - MariaDB 컨테이너에 접속"
-    echo "  root             - MariaDB 컨테이너에 root로 접속"
-    echo "  sql [user] [db]  - mariadb 클라이언트 실행 (기본: root)"
+    echo "기본 명령어:"
+    echo "  sql [user] [db]  - mariadb 클라이언트 실행"
+    echo "  shell            - 컨테이너 bash 쉘 접속"
     echo "  status           - 데이터베이스 상태 확인"
     echo "  logs             - 컨테이너 로그 보기"
-    echo "  ps               - MariaDB 프로세스 확인"
-    echo "  exec <cmd>       - 임의의 명령어 실행"
     echo ""
-    echo -e "${YELLOW}백업/복원 명령어:${NC}"
-    echo "  backup           - 데이터베이스 백업 (압축)"
-    echo "    backup                     # 기본 데이터베이스 백업"
-    echo "    backup <db_name>           # 특정 데이터베이스 백업"
-    echo "    backup all                 # 모든 데이터베이스 백업"
-    echo "    backup list                # 백업 목록 보기"
-    echo "  restore          - 데이터베이스 복원"
-    echo "    restore                    # 대화형 복원"
-    echo "    restore <backup_folder>    # 특정 백업 복원"
-    echo "    restore <file.sql.gz> [db] # 외부 파일 복원"
-    echo ""
-    echo "  백업 위치: ${BACKUP_BASE_DIR}"
-    echo "  환경변수 MARIADB_BACKUP_DIR로 변경 가능"
+    echo "백업/복원:"
+    echo "  backup [db/all]  - 데이터베이스 백업"
+    echo "  backup list      - 백업 목록 보기"
+    echo "  restore          - 대화형 복원"
+    echo "  restore <path>   - 특정 백업/파일 복원"
     echo ""
     echo "예제:"
-    echo "  $0 sql                     # root 계정으로 SQL 접속"
-    echo "  $0 sql devuser             # 특정 사용자로 SQL 접속"
-    echo "  $0 sql devuser devdb       # 특정 사용자로 특정 DB 접속"
-    echo "  $0 backup                  # 기본 데이터베이스 백업"
-    echo "  $0 backup mydb             # mydb 데이터베이스 백업"
+    echo "  $0 sql                     # root로 SQL 접속"
+    echo "  $0 sql devuser devdb       # 특정 사용자/DB 접속"
+    echo "  $0 backup                  # 기본 DB 백업"
+    echo "  $0 backup all              # 모든 DB 백업"
     echo "  $0 restore                 # 대화형 복원"
-    echo "  $0 restore backup.sql.gz   # 외부 파일을 기본 DB로 복원"
-    echo "  $0 restore dump.sql newdb  # 외부 파일을 새 DB로 복원"
 }
 
 # 컨테이너 실행 확인
@@ -75,7 +61,7 @@ check_container() {
     if ! docker ps --format '{{.Names}}' | grep -q "^${CONTAINER_NAME}$"; then
         echo -e "${RED}오류: ${CONTAINER_NAME} 컨테이너가 실행 중이지 않습니다!${NC}"
         echo "컨테이너를 먼저 시작하세요:"
-        echo "  ./scripts/start-db.sh mariadb"
+        echo "  ./scripts/start.sh mariadb"
         exit 1
     fi
 }
@@ -377,30 +363,32 @@ EOF
             fi
             echo "파일 크기: ${FILE_SIZE_MB}MB"
             
-            # 외부 파일을 컨테이너로 복사
-            echo "백업 파일을 컨테이너로 복사 중..."
-            TEMP_FILE="/tmp/external_restore_$(date +%s).sql${EXTERNAL_FILE##*.}"
-            docker cp "${EXTERNAL_FILE}" ${CONTAINER_NAME}:${TEMP_FILE}
+            # 외부 파일을 백업 디렉토리로 복사
+            echo "백업 파일을 복사 중..."
+            TEMP_DIR="${BACKUP_BASE_DIR}/external_restore_$(date +%s)"
+            mkdir -p "${TEMP_DIR}"
+            cp "${EXTERNAL_FILE}" "${TEMP_DIR}/restore.sql${EXTERNAL_FILE##*.}"
+            RESTORE_FILE="/dump/$(basename ${TEMP_DIR})/restore.sql${EXTERNAL_FILE##*.}"
             
             # 컨테이너 내부에서 복원 실행
             echo "복원 진행 중..."
             if [ "$RESTORE_CMD" = "zcat" ]; then
                 docker exec ${CONTAINER_NAME} bash -c "
-                    pv ${TEMP_FILE} | \
+                    pv ${RESTORE_FILE} | \
                     zcat | \
                     sed 's/DEFINER=[^*]*\*/\*/g' | \
                     mariadb -uroot -p'${MARIADB_ROOT_PASSWORD}' ${TARGET_DB}
                 "
             else
                 docker exec ${CONTAINER_NAME} bash -c "
-                    pv ${TEMP_FILE} | \
+                    pv ${RESTORE_FILE} | \
                     sed 's/DEFINER=[^*]*\*/\*/g' | \
                     mariadb -uroot -p'${MARIADB_ROOT_PASSWORD}' ${TARGET_DB}
                 "
             fi
             
-            # 임시 파일 정리
-            docker exec ${CONTAINER_NAME} rm -f ${TEMP_FILE}
+            # 임시 디렉토리 정리
+            rm -rf "${TEMP_DIR}"
             
             if [ $? -eq 0 ]; then
                 echo -e "${GREEN}✓ 복원이 완료되었습니다${NC}"
@@ -556,16 +544,11 @@ EOF
         echo "복원 진행 중..."
         echo "(진행 상황을 보려면 다른 터미널에서 docker logs -f ${CONTAINER_NAME} 실행)"
         
-        # 백업 파일을 컨테이너로 복사
-        echo "백업 파일을 컨테이너로 복사 중..."
-        docker cp "${BACKUP_PATH}/backup.sql.gz" ${CONTAINER_NAME}:/tmp/restore_temp.sql.gz
-        
-        # 컨테이너 내부에서 복원 실행 (pv 사용)
+        # 컨테이너 내부에서 복원 실행 (직접 접근)
         if [ "$BACKUP_TYPE" = "all" ]; then
             # 모든 데이터베이스 복원
             docker exec ${CONTAINER_NAME} bash -c "
-                cd /tmp && \
-                pv restore_temp.sql.gz | \
+                pv /dump/${BACKUP_FOLDER}/backup.sql.gz | \
                 zcat | \
                 sed 's/DEFINER=[^*]*\*/\*/g' | \
                 mariadb -uroot -p'${MARIADB_ROOT_PASSWORD}'
@@ -573,16 +556,12 @@ EOF
         else
             # 특정 데이터베이스 복원
             docker exec ${CONTAINER_NAME} bash -c "
-                cd /tmp && \
-                pv restore_temp.sql.gz | \
+                pv /dump/${BACKUP_FOLDER}/backup.sql.gz | \
                 zcat | \
                 sed 's/DEFINER=[^*]*\*/\*/g' | \
                 mariadb -uroot -p'${MARIADB_ROOT_PASSWORD}' ${TARGET_DB}
             "
         fi
-        
-        # 임시 파일 정리
-        docker exec ${CONTAINER_NAME} rm -f /tmp/restore_temp.sql.gz
         
         if [ $? -eq 0 ]; then
             echo ""

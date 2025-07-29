@@ -5,9 +5,12 @@ echo " Tibero 데이터베이스 초기화"
 echo "=================================================="
 echo ""
 
+# 컨테이너 이름 설정
+CONTAINER_NAME="${TIBERO1_CONTAINER_NAME:-dev-tibero1}"
+
 # 컨테이너 실행 확인
-if ! docker ps --format '{{.Names}}' | grep -q '^dev-tibero$'; then
-    echo "오류: dev-tibero 컨테이너가 실행 중이지 않습니다!"
+if ! docker ps --format '{{.Names}}' | grep -q "^${CONTAINER_NAME}$"; then
+    echo "오류: ${CONTAINER_NAME} 컨테이너가 실행 중이지 않습니다!"
     echo "먼저 컨테이너를 시작하세요:"
     echo "  ./scripts/start-db.sh tibero"
     exit 1
@@ -15,19 +18,45 @@ fi
 
 # 환경 변수 로드
 if [ -f .env ]; then
-    export $(cat .env | grep -v '^#' | xargs)
+    # TIBERO1_ 로 시작하는 변수만 로드
+    export $(grep -E '^TIBERO1_' .env | xargs)
 fi
 
 echo "Tibero 데이터베이스를 초기화합니다..."
-echo "  SID: ${TIBERO_SID}"
+echo "  SID: ${TIBERO1_SID}"
+echo ""
+
+
+# 캐릭터셋 선택
+echo "데이터베이스 캐릭터셋을 선택하세요:"
+echo "  1) UTF8 (기본)"
+echo "  2) MSWIN949 (MS949)"
+echo "  3) KO16KSC5601 (EUC-KR)"
+read -p "선택 (1-3, 기본: 1): " CHARSET_CHOICE
+
+case "$CHARSET_CHOICE" in
+    2) 
+        DB_CHARSET="MSWIN949"
+        echo "MSWIN949 캐릭터셋을 사용합니다."
+        ;;
+    3) 
+        DB_CHARSET="KO16KSC5601"
+        echo "KO16KSC5601 (EUC-KR) 캐릭터셋을 사용합니다."
+        ;;
+    *) 
+        DB_CHARSET="UTF8"
+        echo "UTF8 캐릭터셋을 사용합니다."
+        ;;
+esac
 echo ""
 
 # 컨테이너 내에서 초기화 실행
 docker exec -it -u root \
-    -e TIBERO_SID="${TIBERO_SID}" \
-    -e TIBERO_USER="${TIBERO_USER}" \
-    -e TIBERO_PASSWORD="${TIBERO_PASSWORD}" \
-    dev-tibero bash -c '
+    -e TIBERO_SID="${TIBERO1_SID}" \
+    -e TIBERO_USER="${TIBERO1_USER}" \
+    -e TIBERO_PASSWORD="${TIBERO1_PASSWORD}" \
+    -e DB_CHARSET="${DB_CHARSET}" \
+    ${CONTAINER_NAME} bash -c '
     # 환경 설정
     export TB_HOME="/opt/tibero"
     export TB_BASE="/opt/tibero"
@@ -67,11 +96,11 @@ docker exec -it -u root \
         
         # 데이터베이스 생성
         echo ""
-        echo "2. 데이터베이스 생성 중 (몇 분 소요될 수 있습니다)..."
-        cd ${TB_HOME}/bin && ./tb_create_db.sh
+        echo "2. ${DB_CHARSET} 캐릭터셋으로 데이터베이스 생성 중 (몇 분 소요될 수 있습니다)..."
+        cd ${TB_HOME}/bin && tbctl create_db -ch ${DB_CHARSET}
         
         echo ""
-        echo "데이터베이스가 성공적으로 생성되었습니다!"
+        echo "${DB_CHARSET} 캐릭터셋으로 데이터베이스가 성공적으로 생성되었습니다!"
     fi
     
     # 데이터베이스 실행 확인
@@ -116,14 +145,15 @@ if [ $? -eq 0 ]; then
     echo ""
     echo "접속 정보:"
     echo "  호스트: localhost"
-    echo "  포트: ${TIBERO_PORT:-18629}"
-    echo "  SID: ${TIBERO_SID}"
+    echo "  포트: ${TIBERO1_PORT:-18629}"
+    echo "  SID: ${TIBERO1_SID}"
+    echo "  캐릭터셋: ${DB_CHARSET}"
     echo ""
     echo "사용자 생성:"
     echo "  ./scripts/tibero/2.create-user.sh"
     echo ""
     echo "기본 sys 접속:"
-    echo "  docker exec -it dev-tibero tbsql sys/tibero"
+    echo "  docker exec -it ${CONTAINER_NAME} tbsql sys/tibero"
 else
     echo ""
     echo "오류: Tibero 초기화 실패!"

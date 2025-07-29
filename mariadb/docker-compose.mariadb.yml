@@ -1,27 +1,28 @@
 services:
   mariadb:
     build: ./mariadb
-    container_name: dev-mariadb
+    container_name: ${MARIADB1_CONTAINER_NAME}
     restart: unless-stopped
     command: |
-      --character-set-server=${MARIADB_CHARSET:-utf8mb4}
-      --collation-server=${MARIADB_COLLATION:-utf8mb4_unicode_ci}
-      --lower_case_table_names=${MARIADB_LOWER_CASE_TABLE_NAMES:-1}
-      --max_connections=${MARIADB_MAX_CONNECTIONS:-500}
-      --max_allowed_packet=${MARIADB_MAX_ALLOWED_PACKET:-256M}
+      --character-set-server=${MARIADB1_CHARSET:-utf8mb4}
+      --collation-server=${MARIADB1_COLLATION:-utf8mb4_unicode_ci}
+      --lower_case_table_names=${MARIADB1_LOWER_CASE_TABLE_NAMES:-1}
+      --max_connections=${MARIADB1_MAX_CONNECTIONS:-500}
+      --max_allowed_packet=${MARIADB1_MAX_ALLOWED_PACKET:-256M}
       --bind-address=0.0.0.0
     environment:
-      MYSQL_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD}
-      MYSQL_DATABASE: ${MARIADB_DATABASE}
-      MYSQL_USER: ${MARIADB_USER}
-      MYSQL_PASSWORD: ${MARIADB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MARIADB1_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${MARIADB1_DATABASE}
+      MYSQL_USER: ${MARIADB1_USER}
+      MYSQL_PASSWORD: ${MARIADB1_PASSWORD}
       MYSQL_ROOT_HOST: '%'
-      TZ: ${MARIADB_TIMEZONE:-Asia/Seoul}
+      TZ: ${MARIADB1_TIMEZONE:-Asia/Seoul}
     ports:
-      - "${MARIADB_PORT:-13306}:3306"
+      - "${MARIADB1_PORT:-13306}:3306"
     volumes:
       - ./data/mariadb:/var/lib/mysql
       - ./mariadb/init:/docker-entrypoint-initdb.d:ro
+      - ./mariadb/dump:/dump
     networks:
       - dev-network
     healthcheck:

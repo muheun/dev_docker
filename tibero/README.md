@@ -15,7 +15,7 @@ Tibero 7.2.3 데이터베이스를 Docker 컨테이너로 구성한 개발 환�
 ### 1. 컨테이너 시작
 ```bash
 # Tibero 컨테이너 시작
-./scripts/start-db.sh tibero
+./scripts/start.sh tibero
 ```
 
 ### 2. 데이터베이스 초기화
