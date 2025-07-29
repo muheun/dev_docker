@@ -1,8 +1,8 @@
 #!/bin/bash
 
 # Script to start specific database services
-# Usage: ./start-db.sh [service1] [service2] ...
-# Example: ./start-db.sh mariadb redis
+# Usage: ./start.sh [service1] [service2] ...
+# Example: ./start.sh mariadb redis
 
 if [ $# -eq 0 ]; then
     echo "Usage: $0 [service1] [service2] ..."

@@ -11,32 +11,47 @@ This is a Docker-based development environment that provides containerized datab
 ### Service Management
 ```bash
 # Start all services
-./scripts/start-all.sh
+./scripts/start.sh
 
 # Start specific services only
-./scripts/start-db.sh mariadb redis  # Example: MariaDB and Redis only
+./scripts/start.sh mariadb redis  # Example: MariaDB and Redis only
 
-# Stop all services
-./scripts/stop-all.sh
+# Stop services (keep containers)
+./scripts/stop.sh                   # Stop all
+./scripts/stop.sh mariadb redis     # Stop specific services
+
+# Stop and remove containers
+./scripts/stop.sh --down
 
 # Initialize Tibero (required after first container start)
-./scripts/start-db.sh tibero
-./scripts/init-tibero.sh
+./scripts/start.sh tibero
+./scripts/tibero/1.init.sh
 ```
 
 ### Database CLI Tools
 ```bash
 # MariaDB CLI helper
+./scripts/mariadb-cli.sh sql                 # Access SQL prompt
 ./scripts/mariadb-cli.sh backup              # Backup database
 ./scripts/mariadb-cli.sh restore             # Restore database
-./scripts/mariadb-cli.sh sql                 # Access SQL prompt
-./scripts/mariadb/create-user.sh             # Create database users
+./scripts/mariadb-cli.sh status              # Check database status
+./scripts/mariadb-cli.sh help                # Show all commands
+
+# Redis CLI helper  
+./scripts/redis-cli.sh cli                   # Access Redis CLI
+./scripts/redis-cli.sh status                # Check Redis status
+./scripts/redis-cli.sh monitor               # Monitor Redis commands
+./scripts/redis-cli.sh help                  # Show all commands
 
 # Tibero CLI helper
+./scripts/tibero-cli.sh sql                  # Access SQL prompt
 ./scripts/tibero-cli.sh backup               # Backup database
 ./scripts/tibero-cli.sh restore              # Restore database
-./scripts/tibero-cli.sh sql                  # Access SQL prompt
 ./scripts/tibero-cli.sh status               # Check database status
+./scripts/tibero-cli.sh help                 # Show all commands
+
+# PostgreSQL (direct docker exec)
+docker exec -it dev-postgres1 psql -U devuser -d devdb
 ```
 
 ### Health Checks
@@ -69,18 +84,23 @@ Services use non-standard ports to avoid conflicts:
 
 ### Environment Configuration
 - All service configurations centralized in `.env` file
-- Environment variables follow naming pattern: `{SERVICE}_*` (e.g., `MARIADB_PORT`, `POSTGRES_USER`)
+- Environment variables follow naming pattern: `{SERVICE}1_*` (e.g., `MARIADB1_PORT`, `POSTGRES1_USER`)
 - Scripts automatically load relevant environment variables
+- Redis has additional performance tuning variables (maxmemory, maxclients, etc.)
 
 ### Data Persistence
 - Data stored in `./data/{service}/` directories
-- Backup/restore functionality uses `./dump/` directories for each service
+- Backup functionality:
+  - MariaDB: `./mariadb/dump/` - SQL dumps with compression
+  - Tibero: `./tibero/dump/` - tbexport format
+  - Redis: No backup functionality (use RDB snapshots directly)
 - All data directories are gitignored
 
 ### Cross-Platform Considerations
 - Scripts handle both Linux/macOS and Windows (WSL) environments
 - Progress indicators (pv) run inside containers to avoid host dependencies
 - File path handling compatible with Windows paths
+- Redis environment variables with spaces require special handling in CLI scripts
 
 ### Security Considerations
 - This is a development-only setup with hardcoded passwords
@@ -100,10 +120,16 @@ Services use non-standard ports to avoid conflicts:
 - Character set configurations are environment variables
 
 ### Backup/Restore Features
-- Automatic DEFINER removal for MariaDB restores (development environment)
-- Support for compressed backups (gzip)
-- External backup file import capability
-- Timestamped backup folders with metadata
+- MariaDB:
+  - Automatic DEFINER removal for restores (development environment)
+  - Compressed backups with gzip
+  - External backup file import capability
+  - Timestamped folders with metadata JSON
+- Tibero:
+  - User schema export/import with tbexport/tbimport
+  - Automatic user remapping during restore
+  - Character set handling for Korean data
+- Redis: No backup/restore in CLI (use Redis persistence features)
 
 ### Language Considerations
 - Primary documentation and user messages are in Korean
@@ -122,9 +148,19 @@ Services use non-standard ports to avoid conflicts:
 - License file must be present at `tibero/license/license.xml`
 - Uses proprietary tbexport/tbimport tools for backup/restore
 
+### Redis CLI Environment Variable Errors
+- If you see "export: '1': not a valid identifier" errors, it's due to REDIS1_SAVE variable
+- The CLI script handles this by loading REDIS1_SAVE separately with eval
+
 ### Progress Not Showing
 - Progress indicators run inside containers
 - For real-time monitoring, use `docker logs -f {container-name}` in another terminal
+
+## Recent Changes
+- Renamed `start-db.sh` to `start.sh`
+- Renamed `stop-all.sh` to `stop.sh` with individual service support
+- Added Redis performance tuning environment variables
+- Removed Redis backup/restore functionality from CLI
 
 ## Rules
 - 한국어로 대화 할 것. ( 주석 / 로그 메세지 포함 )

@@ -6,24 +6,30 @@ services:
       args:
         TIBERO_VERSION: 7.2.3
     image: tibero:7.2.3
-    container_name: dev-tibero
+    container_name: ${TIBERO1_CONTAINER_NAME}
     hostname: localhost
     restart: "no"
     environment:
-      TB_SID: ${TIBERO_SID}
+      TB_SID: ${TIBERO1_SID}
       TB_HOME: /opt/tibero
       TB_BASE: /opt/tibero
-      TIBERO_USER: ${TIBERO_USER}
-      TIBERO_PASSWORD: ${TIBERO_PASSWORD}
-    ipc: host
-    shm_size: 2g
+      TIBERO_USER: ${TIBERO1_USER}
+      TIBERO_PASSWORD: ${TIBERO1_PASSWORD}
+    # ipc: host를 제거하여 격리된 IPC 네임스페이스 사용
+    shm_size: 4g
+    ulimits:
+      nproc: 65535
+      nofile:
+        soft: 65536
+        hard: 65536
     ports:
-      - "${TIBERO_PORT:-18629}:8629"
-      - "${TIBERO_LISTENER_PORT:-18630}:8630"
+      - "${TIBERO1_PORT:-18629}:8629"
+      - "${TIBERO1_LISTENER_PORT:-18630}:8630"
     volumes:
       - ./data/tibero:/opt/tibero/database
       - ./tibero/init:/opt/tibero/init:ro
       - ./tibero/dump:/opt/tibero/dump
+      - ./tmp/tibero:/tmp
     networks:
       - dev-network
     healthcheck:

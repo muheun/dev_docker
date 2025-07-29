@@ -8,23 +8,23 @@ YELLOW='\033[1;33m'
 BLUE='\033[0;34m'
 NC='\033[0m' # No Color
 
-# 컨테이너 이름
-CONTAINER_NAME="dev-tibero"
-
-# 백업 기본 디렉토리 (환경변수로 변경 가능)
-BACKUP_BASE_DIR="${TIBERO_BACKUP_DIR:-./tibero/dump}"
-
 # .env 파일 로드 (존재하는 경우)
 ENV_FILE="$(dirname "$0")/../.env"
 if [ -f "$ENV_FILE" ]; then
-    # .env 파일에서 TIBERO_ 로 시작하는 변수만 로드
-    export $(grep -E '^TIBERO_' "$ENV_FILE" | xargs)
+    # .env 파일에서 TIBERO1_ 로 시작하는 변수만 로드
+    export $(grep -E '^TIBERO1_' "$ENV_FILE" | xargs)
 fi
 
+# 컨테이너 이름
+CONTAINER_NAME="${TIBERO1_CONTAINER_NAME:-dev-tibero1}"
+
+# 백업 기본 디렉토리 (환경변수로 변경 가능)
+BACKUP_BASE_DIR="${TIBERO1_BACKUP_DIR:-./tibero/dump}"
+
 # Tibero 환경변수 설정 (기본값 포함)
-TIBERO_SID="${TIBERO_SID:-devdb}"
-TIBERO_USER="${TIBERO_USER:-devuser}"
-TIBERO_PASSWORD="${TIBERO_PASSWORD:-dev123!}"
+TIBERO_SID="${TIBERO1_SID:-devdb}"
+TIBERO_USER="${TIBERO1_USER:-devuser}"
+TIBERO_PASSWORD="${TIBERO1_PASSWORD:-dev123!}"
 
 # 도움말 표시
 show_help() {
@@ -32,41 +32,24 @@ show_help() {
     echo ""
     echo "사용법: $0 <명령어> [옵션...]"
     echo ""
-    echo "명령어:"
-    echo "  shell, sh        - Tibero 컨테이너에 접속 (tibero 사용자)"
-    echo "  root             - Tibero 컨테이너에 root로 접속"
+    echo "기본 명령어:"
     echo "  sql [user/pass]  - tbsql 실행 (기본: sys/tibero)"
+    echo "  shell            - 컨테이너 bash 쉘 접속"
     echo "  status           - 데이터베이스 상태 확인"
-    echo "  start            - 데이터베이스 시작 (tbboot)"
-    echo "  stop             - 데이터베이스 중지 (tbdown)"
-    echo "  restart          - 데이터베이스 재시작"
+    echo "  start/stop       - 데이터베이스 시작/중지"
     echo "  logs             - 컨테이너 로그 보기"
-    echo "  ps               - Tibero 프로세스 확인"
-    echo "  env              - 환경변수 확인"
-    echo "  exec <cmd>       - 임의의 명령어 실행 (tibero 사용자)"
     echo ""
-    echo -e "${YELLOW}백업/복원 명령어:${NC}"
-    echo "  backup           - 데이터베이스 백업 (dat 파일)"
-    echo "    backup                     # .env의 사용자 백업"
-    echo "    backup <username>          # 특정 사용자 백업"
-    echo "    backup list                # 백업 목록 보기"
-    echo "  restore          - 데이터베이스 복원"
-    echo "    restore                    # 대화형 복원"
-    echo "    restore <backup_folder>    # 특정 백업 복원"
-    echo ""
-    echo "  백업 위치: ${BACKUP_BASE_DIR}"
-    echo "  환경변수 TIBERO_BACKUP_DIR로 변경 가능"
+    echo "백업/복원:"
+    echo "  backup [user]    - 사용자 스키마 백업"
+    echo "  backup list      - 백업 목록 보기"
+    echo "  restore          - 대화형 복원"
+    echo "  restore <path>   - 특정 백업 복원"
     echo ""
     echo "예제:"
-    echo "  $0 sql                     # sys 계정으로 SQL 접속"
-    echo "  $0 sql otheruser/pass123   # 특정 사용자로 SQL 접속"
-    echo "  $0 exec tbstat             # tbstat 명령 실행"
-    echo "  $0 logs -f                 # 실시간 로그 보기"
-    echo ""
-    echo "  $0 backup                  # .env의 사용자 백업"
-    echo "  $0 backup otheruser        # 다른 사용자 백업 (패스워드 입력)"
+    echo "  $0 sql                     # sys로 SQL 접속"
+    echo "  $0 sql devuser/dev123!     # 특정 사용자로 접속"
+    echo "  $0 backup                  # 기본 사용자 백업"
     echo "  $0 restore                 # 대화형 복원"
-    echo "  $0 restore 20241225_143022_DEVUSER  # 특정 백업 복원"
 }
 
 # 컨테이너 실행 확인
@@ -74,7 +57,7 @@ check_container() {
     if ! docker ps --format '{{.Names}}' | grep -q "^${CONTAINER_NAME}$"; then
         echo -e "${RED}오류: ${CONTAINER_NAME} 컨테이너가 실행 중이지 않습니다!${NC}"
         echo "컨테이너를 먼저 시작하세요:"
-        echo "  ./scripts/start-db.sh tibero"
+        echo "  ./scripts/start.sh tibero"
         exit 1
     fi
 }
@@ -212,13 +195,15 @@ case "$1" in
                                 ACTUAL_SIZE=$(du -h "${dir}backup.dat" | cut -f1)
                                 DIR_SIZE=$(du -sh "$dir" | cut -f1)
                                 
-                                # JSON에서 사용자 이름과 날짜 읽기
+                                # JSON에서 정보 읽기
                                 USERNAME=$(grep '"username"' "${dir}backup_info.json" | cut -d'"' -f4)
                                 DATE=$(grep '"backup_date"' "${dir}backup_info.json" | cut -d'"' -f4 | cut -d'T' -f1)
+                                CHARSET=$(grep '"character_set"' "${dir}backup_info.json" | cut -d'"' -f4)
                                 
                                 echo "  $dirname"
                                 echo "    사용자: $USERNAME"
                                 echo "    날짜: $DATE"
+                                echo "    캐릭터셋: ${CHARSET:-N/A}"
                                 echo "    백업 파일: $ACTUAL_SIZE (디렉토리 전체: $DIR_SIZE)"
                                 echo ""
                             else
@@ -294,6 +279,14 @@ case "$1" in
         # 백업 파일 크기 확인
         BACKUP_SIZE=$(du -h "${BACKUP_DIR}/backup.dat" 2>/dev/null | cut -f1 || echo "N/A")
         
+        # 현재 데이터베이스 캐릭터셋 확인
+        DB_CHARSET=$(docker exec -u root ${CONTAINER_NAME} su - tibero -c "echo 'SELECT VALUE FROM V\$NLS_PARAMETERS WHERE PARAMETER = '\''NLS_CHARACTERSET'\'';' | tbsql -s sys/tibero" 2>/dev/null | grep -A2 "VALUE" | grep -v "^VALUE" | grep -v "^-" | tr -d '[:space:]')
+        DB_NCHARSET=$(docker exec -u root ${CONTAINER_NAME} su - tibero -c "echo 'SELECT VALUE FROM V\$NLS_PARAMETERS WHERE PARAMETER = '\''NLS_NCHAR_CHARACTERSET'\'';' | tbsql -s sys/tibero" 2>/dev/null | grep -A2 "VALUE" | grep -v "^VALUE" | grep -v "^-" | tr -d '[:space:]')
+        
+        # backup.log에서 export 캐릭터셋 확인
+        EXPORT_CHARSET=$(grep "Export character set:" "${BACKUP_DIR}/backup.log" 2>/dev/null | cut -d: -f2 | tr -d ' ' | tr -d '-' || echo "$DB_CHARSET")
+        EXPORT_NCHARSET=$(grep "Export national character set:" "${BACKUP_DIR}/backup.log" 2>/dev/null | cut -d: -f2 | tr -d ' ' | tr -d '-' || echo "$DB_NCHARSET")
+        
         cat > "${BACKUP_DIR}/backup_info.json" << EOF
 {
   "backup_date": "$(date -Iseconds)",
@@ -302,6 +295,10 @@ case "$1" in
   "tibero_version": "7.2.3",
   "backup_dir": "${BACKUP_DIR}",
   "backup_size": "${BACKUP_SIZE}",
+  "character_set": "${EXPORT_CHARSET}",
+  "national_character_set": "${EXPORT_NCHARSET}",
+  "source_db_charset": "${DB_CHARSET}",
+  "source_db_ncharset": "${DB_NCHARSET}",
   "files": {
     "binary": "backup.dat",
     "log": "backup.log"
@@ -405,6 +402,30 @@ EOF
                     exit 1
                     ;;
             esac
+            
+            # 백업 폴더 경로 설정 (아직 정의되지 않은 상태)
+            TEMP_BACKUP_PATH="${BACKUP_BASE_DIR}/${BACKUP_FOLDER}"
+            
+            # backup_info.json에서 캐릭터셋 정보 확인
+            BACKUP_CHARSET=""
+            if [ -f "${TEMP_BACKUP_PATH}/backup_info.json" ]; then
+                # JSON에서 character_set 값 추출
+                BACKUP_CHARSET=$(grep '"character_set"' "${TEMP_BACKUP_PATH}/backup_info.json" | cut -d'"' -f4)
+                if [ -z "$BACKUP_CHARSET" ] && [ -f "${TEMP_BACKUP_PATH}/backup.log" ]; then
+                    # JSON에 없으면 로그에서 확인 (구버전 호환)
+                    BACKUP_CHARSET=$(grep "Export character set:" "${TEMP_BACKUP_PATH}/backup.log" | cut -d: -f2 | tr -d ' ' | tr -d '-')
+                fi
+                if [ -n "$BACKUP_CHARSET" ]; then
+                    echo -e "${BLUE}백업 캐릭터셋: ${BACKUP_CHARSET}${NC}"
+                fi
+            fi
+            
+            # 현재 데이터베이스 캐릭터셋 확인
+            CURRENT_CHARSET=$(docker exec -u root ${CONTAINER_NAME} su - tibero -c "echo 'SELECT VALUE FROM V\$NLS_PARAMETERS WHERE PARAMETER = '\''NLS_CHARACTERSET'\'';' | tbsql -s sys/tibero" 2>/dev/null | grep -A2 "VALUE" | grep -v "^VALUE" | grep -v "^-" | tr -d '[:space:]')
+            if [ -n "$CURRENT_CHARSET" ]; then
+                echo -e "${BLUE}현재 데이터베이스 캐릭터셋: ${CURRENT_CHARSET}${NC}"
+            fi
+            echo ""
         else
             BACKUP_FOLDER="$1"
             shift
@@ -453,9 +474,6 @@ EOF
                 echo -e "${BLUE}사용자 재매핑 복원: ${FROM_USER} → ${TO_USER}${NC}"
                 echo "백업: ${BACKUP_FOLDER}"
                 
-                # dat 파일을 컨테이너로 복사
-                docker cp "${BACKUP_PATH}/backup.dat" ${CONTAINER_NAME}:/opt/tibero/dump/restore_temp.dat
-                
                 # 대상 사용자 패스워드 입력
                 echo -e "${YELLOW}대상 사용자 ${TO_USER}의 패스워드를 입력하세요:${NC}"
                 read -s TO_PASSWORD
@@ -464,23 +482,17 @@ EOF
                 LOG_FILE="restore_$(date +%Y%m%d_%H%M%S).log"
                 docker exec -u root ${CONTAINER_NAME} su - tibero -c "
                     tbimport username=${TO_USER} password=${TO_PASSWORD} sid=${TIBERO_SID} \
-                    file=/opt/tibero/dump/restore_temp.dat \
-                    log=/opt/tibero/dump/${LOG_FILE} \
+                    file=/opt/tibero/dump/${BACKUP_FOLDER}/backup.dat \
+                    log=/opt/tibero/dump/${BACKUP_FOLDER}/${LOG_FILE} \
                     fromuser=${FROM_USER} touser=${TO_USER} \
                     ignore=y
                 "
-                
-                # 임시 파일 정리
-                docker exec ${CONTAINER_NAME} rm -f /opt/tibero/dump/restore_temp.dat
                 ;;
             
             full|*)
                 echo -e "${BLUE}전체 복원 시작...${NC}"
                 echo "백업: ${BACKUP_FOLDER}"
                 echo "원본 사용자: ${BACKUP_USER}"
-                
-                # dat 파일을 컨테이너로 복사
-                docker cp "${BACKUP_PATH}/backup.dat" ${CONTAINER_NAME}:/opt/tibero/dump/restore_temp.dat
                 
                 # 사용자 패스워드 입력 받기
                 if [ "$BACKUP_USER" != "$TIBERO_USER" ]; then
@@ -494,17 +506,11 @@ EOF
                 LOG_FILE="restore_$(date +%Y%m%d_%H%M%S).log"
                 docker exec -u root ${CONTAINER_NAME} su - tibero -c "
                     tbimport username=${BACKUP_USER} password=${RESTORE_PASSWORD} sid=${TIBERO_SID} \
-                    file=/opt/tibero/dump/restore_temp.dat \
-                    log=/opt/tibero/dump/${LOG_FILE} \
+                    file=/opt/tibero/dump/${BACKUP_FOLDER}/backup.dat \
+                    log=/opt/tibero/dump/${BACKUP_FOLDER}/${LOG_FILE} \
                     USER=${BACKUP_USER} \
                     ignore=y
                 "
-                
-                # 로그 파일 호스트로 복사
-                docker cp ${CONTAINER_NAME}:/opt/tibero/dump/${LOG_FILE} "${BACKUP_PATH}/${LOG_FILE}" 2>/dev/null
-                
-                # 임시 파일 정리
-                docker exec ${CONTAINER_NAME} rm -f /opt/tibero/dump/restore_temp.dat
                 ;;
         esac
         
