@@ -50,94 +50,125 @@ case "$CHARSET_CHOICE" in
 esac
 echo ""
 
-# 컨테이너 내에서 초기화 실행
-docker exec -it -u root \
-    -e TIBERO_SID="${TIBERO1_SID}" \
-    -e TIBERO_USER="${TIBERO1_USER}" \
-    -e TIBERO_PASSWORD="${TIBERO1_PASSWORD}" \
-    -e DB_CHARSET="${DB_CHARSET}" \
-    ${CONTAINER_NAME} bash -c '
-    # 환경 설정
-    export TB_HOME="/opt/tibero"
-    export TB_BASE="/opt/tibero"
-    export TB_SID="${TIBERO_SID}"
-    export TB_PROF_DIR="${TB_HOME}/bin/prof"
-    export LD_LIBRARY_PATH="${TB_HOME}/lib:${TB_HOME}/client/lib:${LD_LIBRARY_PATH}"
-    export PATH="${TB_HOME}/bin:${TB_HOME}/client/bin:${PATH}"
-    export JAVA_HOME="/usr/lib/jvm/java-11-openjdk"
-    
-    # 마운트된 볼륨의 권한 수정
+# 초기화 스크립트 생성
+INIT_SCRIPT=$(mktemp)
+cat > "$INIT_SCRIPT" << 'EOF'
+#!/bin/bash
+set -e
+
+# 환경 변수 설정
+echo "환경 변수 설정 중..."
+export TB_HOME="/opt/tibero"
+export TB_BASE="/opt/tibero"
+export TB_SID="__TIBERO_SID__"
+export TB_PROF_DIR="${TB_HOME}/bin/prof"
+export LD_LIBRARY_PATH="${TB_HOME}/lib:${TB_HOME}/client/lib:${LD_LIBRARY_PATH}"
+export PATH="${TB_HOME}/bin:${TB_HOME}/client/bin:${PATH}"
+export JAVA_HOME="/usr/lib/jvm/java-11-openjdk"
+export DB_CHARSET="__DB_CHARSET__"
+
+echo "환경 변수 설정 완료 - TB_SID: ${TB_SID}"
+
+# 마운트된 볼륨의 권한 수정 (root로 실행)
+if [ "$(id -u)" = "0" ]; then
     echo "권한을 수정하는 중..."
     chown -R tibero:dba "${TB_BASE}/database" "${TB_BASE}/dump" "${TB_BASE}/init" 2>/dev/null || true
+    echo "권한 수정 완료"
     
-    # 나머지 작업을 위해 tibero 사용자로 전환
-    su - tibero << TIBERO_INIT
+    # tibero 사용자로 스크립트 재실행
+    echo "tibero 사용자로 전환하여 초기화를 진행합니다..."
+    exec su tibero -c "$0"
+fi
+
+# 데이터베이스 초기화 여부 확인
+echo ""
+echo "데이터베이스 초기화 여부 확인 중..."
+if [ -f "${TB_HOME}/config/${TB_SID}.tip" ]; then
+    echo "데이터베이스가 이미 초기화되어 있습니다. (tip 파일 존재: ${TB_HOME}/config/${TB_SID}.tip)"
+    echo "데이터베이스 생성을 건너뜁니다."
+else
+    echo ""
+    echo "새 데이터베이스를 생성합니다..."
     
-    # tibero 사용자를 위한 환경 재설정
-    export TB_HOME="/opt/tibero"
-    export TB_BASE="/opt/tibero"
-    export TB_SID="${TIBERO_SID}"
-    export TB_PROF_DIR="${TB_HOME}/bin/prof"
-    export LD_LIBRARY_PATH="${TB_HOME}/lib:${TB_HOME}/client/lib:${LD_LIBRARY_PATH}"
-    export PATH="${TB_HOME}/bin:${TB_HOME}/client/bin:${PATH}"
-    export JAVA_HOME="/usr/lib/jvm/java-11-openjdk"
-    
-    # 데이터베이스 초기화 여부 확인
-    if [ -f "${TB_HOME}/config/${TB_SID}.tip" ]; then
-        echo "데이터베이스가 이미 초기화되어 있습니다."
-        echo "데이터베이스 생성을 건너뜁니다."
+    # tip 파일 생성
+    echo "1. tip 파일 생성 중..."
+    cd ${TB_HOME}/config
+    echo "현재 디렉토리: $(pwd)"
+    ./gen_tip.sh
+    if [ $? -eq 0 ]; then
+        echo "tip 파일 생성 성공"
     else
-        echo ""
-        echo "새 데이터베이스를 생성합니다..."
-        
-        # tip 파일 생성
-        echo "1. tip 파일 생성 중..."
-        cd ${TB_HOME}/config && ./gen_tip.sh
-        
-        # 데이터베이스 생성
-        echo ""
-        echo "2. ${DB_CHARSET} 캐릭터셋으로 데이터베이스 생성 중 (몇 분 소요될 수 있습니다)..."
-        cd ${TB_HOME}/bin && tbctl create_db -ch ${DB_CHARSET}
-        
+        echo "오류: tip 파일 생성 실패!"
+        exit 1
+    fi
+    
+    # 데이터베이스 생성
+    echo ""
+    echo "2. ${DB_CHARSET} 캐릭터셋으로 데이터베이스 생성 중 (몇 분 소요될 수 있습니다)..."
+    cd ${TB_HOME}/bin
+    echo "현재 디렉토리: $(pwd)"
+    tbctl create_db -ch ${DB_CHARSET}
+    if [ $? -eq 0 ]; then
         echo ""
         echo "${DB_CHARSET} 캐릭터셋으로 데이터베이스가 성공적으로 생성되었습니다!"
-    fi
-    
-    # 데이터베이스 실행 확인
-    echo ""
-    echo "데이터베이스 실행 여부를 확인합니다..."
-    if ! pgrep -f "tbsvr" > /dev/null; then
-        echo "데이터베이스가 실행 중이지 않습니다. Tibero를 시작합니다..."
-        tbboot
-        
-        # 데이터베이스 준비 대기
-        echo "데이터베이스가 준비될 때까지 기다리는 중..."
-        for i in {1..30}; do
-            if tbsql sys/tibero -c "SELECT 1 FROM DUAL" > /dev/null 2>&1; then
-                echo "데이터베이스가 준비되었습니다!"
-                break
-            fi
-            echo -n "."
-            sleep 2
-        done
-        echo ""
     else
-        echo "데이터베이스가 이미 실행 중입니다."
+        echo "오류: 데이터베이스 생성 실패!"
+        exit 1
     fi
-    
-    echo ""
-    echo "데이터베이스 초기화가 완료되었습니다!"
-    echo ""
-    echo "사용자를 생성하려면 다음 명령어를 실행하세요:"
-    echo "  ./scripts/tibero/2.create-user.sh"
-    echo ""
-    echo "또는 사용자 정의 사용자명/비밀번호로:"
-    echo "  ./scripts/tibero/2.create-user.sh myuser mypassword"
-    
-TIBERO_INIT
-'
+fi
 
-if [ $? -eq 0 ]; then
+# 데이터베이스 실행 확인
+echo ""
+echo "데이터베이스 실행 여부를 확인합니다..."
+if ! pgrep -f "tbsvr" > /dev/null; then
+    echo "데이터베이스가 실행 중이지 않습니다. Tibero를 시작합니다..."
+    tbboot
+    
+    # 데이터베이스 준비 대기
+    echo "데이터베이스가 준비될 때까지 기다리는 중..."
+    for i in {1..30}; do
+        if tbsql sys/tibero -c "SELECT 1 FROM DUAL" > /dev/null 2>&1; then
+            echo "데이터베이스가 준비되었습니다!"
+            break
+        fi
+        echo -n "."
+        sleep 2
+    done
+    echo ""
+else
+    echo "데이터베이스가 이미 실행 중입니다."
+fi
+
+echo ""
+echo "데이터베이스 초기화가 완료되었습니다!"
+echo ""
+echo "사용자를 생성하려면 다음 명령어를 실행하세요:"
+echo "  ./scripts/tibero/2.create-user.sh"
+echo ""
+echo "또는 사용자 정의 사용자명/비밀번호로:"
+echo "  ./scripts/tibero/2.create-user.sh myuser mypassword"
+EOF
+
+# 변수 치환
+sed -i "s/__TIBERO_SID__/${TIBERO1_SID}/g" "$INIT_SCRIPT"
+sed -i "s/__DB_CHARSET__/${DB_CHARSET}/g" "$INIT_SCRIPT"
+
+# 스크립트 실행 권한 부여
+chmod +x "$INIT_SCRIPT"
+
+# 컨테이너 내에서 초기화 실행
+echo "컨테이너 내부에서 초기화를 시작합니다..."
+docker exec -i -u root ${CONTAINER_NAME} bash -c "cat > /tmp/init_tibero.sh && chmod +x /tmp/init_tibero.sh && /tmp/init_tibero.sh && rm -f /tmp/init_tibero.sh" < "$INIT_SCRIPT"
+
+# Docker exec 명령어의 종료 코드 확인
+EXIT_CODE=$?
+echo ""
+echo "Docker exec 종료 코드: $EXIT_CODE"
+
+# 임시 스크립트 삭제
+rm -f "$INIT_SCRIPT"
+
+if [ $EXIT_CODE -eq 0 ]; then
     echo ""
     echo "=================================================="
     echo " Tibero 초기화가 성공적으로 완료되었습니다!"
