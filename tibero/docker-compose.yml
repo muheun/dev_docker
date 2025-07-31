@@ -1,0 +1,43 @@
+services:
+  tibero:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        TIBERO_VERSION: ${TIBERO_VERSION:-7.2.3}
+    image: tibero:${TIBERO_VERSION:-7.2.3}
+    container_name: ${CONTAINER_NAME}
+    hostname: localhost
+    restart: "no"
+    environment:
+      TB_SID: ${SID}
+      TB_HOME: ${TB_HOME}
+      TB_BASE: ${TB_BASE}
+      TIBERO_USER: ${USER}
+      TIBERO_PASSWORD: ${PASSWORD}
+      TZ: ${TIMEZONE:-Asia/Seoul}
+    shm_size: 4g
+    ulimits:
+      nproc: 65535
+      nofile:
+        soft: 65536
+        hard: 65536
+    ports:
+      - "${PORT:-18629}:8629"
+      - "${LISTENER_PORT:-18630}:8630"
+    volumes:
+      - ./data:/opt/tibero/database
+      - ./init:/opt/tibero/init:ro
+      - ./dump:/opt/tibero/dump
+      - ./tmp:/tmp
+    healthcheck:
+      test: ["CMD", "sh", "-c", "source /etc/profile.d/tibero.sh && echo 'SELECT 1 FROM DUAL;' | tbsql -s sys/tibero > /dev/null 2>&1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
+
+networks:
+  default:
+    name: ${NETWORK_NAME:-dev-network}
+    external: true

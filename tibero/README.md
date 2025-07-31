@@ -27,10 +27,10 @@ Tibero 7.2.3 데이터베이스를 Docker 컨테이너로 구성한 개발 환�
 ### 3. 사용자 생성
 ```bash
 # 기본 사용자 생성 (devuser/dev123!)
-./scripts/tibero/2.create-user.sh
+./scripts/tibero/2.1.create-user.sh
 
 # 사용자 정의 계정 생성
-./scripts/tibero/2.create-user.sh myuser mypassword
+./scripts/tibero/2.1.create-user.sh myuser mypassword
 ```
 
 ## CLI 도구 사용법
