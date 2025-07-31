@@ -1,0 +1,35 @@
+services:
+  mariadb:
+    build: .
+    container_name: ${CONTAINER_NAME}
+    restart: unless-stopped
+    command: |
+      --character-set-server=${CHARSET:-utf8mb4}
+      --collation-server=${COLLATION:-utf8mb4_unicode_ci}
+      --lower_case_table_names=${LOWER_CASE_TABLE_NAMES:-1}
+      --max_connections=${MAX_CONNECTIONS:-500}
+      --max_allowed_packet=${MAX_ALLOWED_PACKET:-256M}
+      --bind-address=0.0.0.0
+    environment:
+      MYSQL_ROOT_PASSWORD: ${ROOT_PASSWORD}
+      MYSQL_DATABASE: ${DATABASE}
+      MYSQL_USER: ${USER}
+      MYSQL_PASSWORD: ${PASSWORD}
+      MYSQL_ROOT_HOST: '%'
+      TZ: ${TIMEZONE:-Asia/Seoul}
+    ports:
+      - "${PORT:-13306}:3306"
+    volumes:
+      - ./data:/var/lib/mysql
+      - ./init:/docker-entrypoint-initdb.d:ro
+      - ./dump:/dump
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+networks:
+  default:
+    name: ${NETWORK_NAME:-dev-network}
+    external: true
