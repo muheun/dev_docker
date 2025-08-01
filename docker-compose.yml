@@ -1,8 +1,0 @@
-# Common network configuration
-networks:
-  dev-network:
-    driver: bridge
-
-# Common volume configuration (if needed for shared volumes)
-volumes:
-  shared-data:
