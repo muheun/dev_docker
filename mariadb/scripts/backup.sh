@@ -28,6 +28,25 @@ if ! docker ps --format '{{.Names}}' | grep -q "^${CONTAINER_NAME}$"; then
     exit 1
 fi
 
+# 사용법 표시
+show_usage() {
+    echo -e "${GREEN}MariaDB 백업 도구${NC}"
+    echo ""
+    echo "사용법: $0 [옵션] [데이터베이스명]"
+    echo ""
+    echo -e "${BLUE}옵션:${NC}"
+    echo "  list           백업 목록 보기"
+    echo "  all            모든 데이터베이스 백업"
+    echo "  [데이터베이스명]  특정 데이터베이스 백업"
+    echo "  -h|--help      이 도움말 표시"
+    echo ""
+    echo -e "${BLUE}예제:${NC}"
+    echo "  $0              # 기본 데이터베이스(${DATABASE}) 백업"
+    echo "  $0 list         # 백업 목록 보기"
+    echo "  $0 all          # 모든 데이터베이스 백업"
+    echo "  $0 mydb         # mydb 데이터베이스 백업"
+}
+
 # 백업 목록 표시
 show_backup_list() {
     echo -e "${GREEN}백업 목록:${NC}"
@@ -57,6 +76,10 @@ show_backup_list() {
 
 # 첫 번째 인자 처리
 case "$1" in
+    --help|-h)
+        show_usage
+        exit 0
+        ;;
     list)
         show_backup_list
         exit 0
@@ -100,50 +123,57 @@ MARIADB_VERSION=$(docker exec ${CONTAINER_NAME} mariadb -uroot -p"${ROOT_PASSWOR
 if [ "$BACKUP_MODE" = "all" ]; then
     echo -e "${YELLOW}모든 데이터베이스 백업 중...${NC}"
     
-    # 전체 DB 크기 확인
+    # 전체 DB 크기 확인 (에러 처리 포함)
+    DB_SIZE=$(docker exec ${CONTAINER_NAME} bash -c "mariadb -uroot -p'${ROOT_PASSWORD}' -e \"SELECT COALESCE(ROUND(SUM(data_length + index_length) / 1024 / 1024, 2), 0) FROM information_schema.tables;\" -s 2>/dev/null" | tail -1)
+    DB_SIZE=${DB_SIZE:-100}  # 기본값 설정
+    if [[ ! "$DB_SIZE" =~ ^[0-9]+\.?[0-9]*$ ]]; then
+        DB_SIZE=100  # 숫자가 아닌 경우 기본값
+    fi
+    echo "데이터베이스 크기: 약 ${DB_SIZE}MB (압축 전)"
+    
+    # 모든 데이터베이스 백업 (진행률 표시)
     docker exec ${CONTAINER_NAME} bash -c "
-        # 전체 데이터베이스 크기 확인
-        DB_SIZE=\$(mariadb -uroot -p'${ROOT_PASSWORD}' -sNe \"
-            SELECT COALESCE(ROUND(SUM(data_length + index_length) / 1024 / 1024, 2), 0)
-            FROM information_schema.tables;
-        \")
-        
-        echo \"전체 데이터베이스 크기: \${DB_SIZE}MB\"
-        
-        # mysqldump with progress
         mariadb-dump -uroot -p'${ROOT_PASSWORD}' \
             --all-databases \
             --single-transaction \
+            --extended-insert=FALSE \
+            --default-character-set=${CHARSET} \
+            --set-charset \
+            --complete-insert \
             --routines \
             --triggers \
             --events \
-            --set-gtid-purged=OFF \
-            --default-character-set=${CHARSET} | pv -s \${DB_SIZE}M | gzip > /dump/${TIMESTAMP}_${TARGET_DB}/backup.sql.gz
-    "
+            | \
+            pv -N 'Dumping' | \
+            gzip
+    " > "$BACKUP_PATH/backup.sql.gz"
 else
     echo -e "${YELLOW}데이터베이스 백업 중: ${TARGET_DB}${NC}"
     
-    # 특정 DB 크기 확인 및 백업
+    # 특정 DB 크기 확인 (에러 처리 포함)
+    DB_SIZE=$(docker exec ${CONTAINER_NAME} bash -c "mariadb -uroot -p'${ROOT_PASSWORD}' -e \"SELECT COALESCE(ROUND(SUM(data_length + index_length) / 1024 / 1024, 2), 0) FROM information_schema.tables WHERE table_schema = '${TARGET_DB}';\" -s 2>/dev/null" | tail -1)
+    DB_SIZE=${DB_SIZE:-50}  # 기본값 설정
+    if [[ ! "$DB_SIZE" =~ ^[0-9]+\.?[0-9]*$ ]]; then
+        DB_SIZE=50  # 숫자가 아닌 경우 기본값
+    fi
+    echo "데이터베이스 크기: 약 ${DB_SIZE}MB (압축 전)"
+    
+    # 특정 데이터베이스 백업 (진행률 표시)
     docker exec ${CONTAINER_NAME} bash -c "
-        # 데이터베이스 크기 확인
-        DB_SIZE=\$(mariadb -uroot -p'${ROOT_PASSWORD}' -sNe \"
-            SELECT COALESCE(ROUND(SUM(data_length + index_length) / 1024 / 1024, 2), 0)
-            FROM information_schema.tables
-            WHERE table_schema = '${TARGET_DB}';
-        \")
-        
-        echo \"데이터베이스 크기: \${DB_SIZE}MB\"
-        
-        # mysqldump with progress
         mariadb-dump -uroot -p'${ROOT_PASSWORD}' \
+            ${TARGET_DB} \
             --single-transaction \
+            --extended-insert=FALSE \
+            --default-character-set=${CHARSET} \
+            --set-charset \
+            --complete-insert \
             --routines \
             --triggers \
             --events \
-            --set-gtid-purged=OFF \
-            --default-character-set=${CHARSET} \
-            ${TARGET_DB} | pv -s \${DB_SIZE}M | gzip > /dump/${TIMESTAMP}_${TARGET_DB}/backup.sql.gz
-    "
+            | \
+            pv -N 'Dumping' | \
+            gzip
+    " > "$BACKUP_PATH/backup.sql.gz"
 fi
 
 # 백업 성공 여부 확인

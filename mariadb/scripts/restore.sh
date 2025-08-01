@@ -28,6 +28,23 @@ if ! docker ps --format '{{.Names}}' | grep -q "^${CONTAINER_NAME}$"; then
     exit 1
 fi
 
+# 사용법 표시
+show_usage() {
+    echo -e "${GREEN}MariaDB 복원 도구${NC}"
+    echo ""
+    echo "사용법: $0 [옵션] [백업_폴더] [타겟_데이터베이스]"
+    echo ""
+    echo -e "${BLUE}옵션:${NC}"
+    echo "  [백업_폴더]         특정 백업 폴더로 직접 복원"
+    echo "  [파일_경로]          외부 백업 파일 복원 (파일이 존재하는 경우)"
+    echo "  -h|--help            이 도움말 표시"
+    echo ""
+    echo -e "${BLUE}예제:${NC}"
+    echo "  $0                             # 대화형 모드로 복원"
+    echo "  $0 20241230_010203_devdb       # 특정 백업 폴더 복원"
+    echo "  $0 /path/backup.sql.gz         # 외부 파일 복원"
+}
+
 # 백업 목록 표시
 show_backups() {
     echo -e "${GREEN}사용 가능한 백업:${NC}"
@@ -270,6 +287,12 @@ restore_backup() {
 }
 
 # 메인 처리
+# help 옵션 처리
+if [ "$1" = "help" ] || [ "$1" = "-h" ] || [ "$1" = "--help" ]; then
+    show_usage
+    exit 0
+fi
+
 if [ $# -eq 0 ]; then
     # 인자가 없으면 대화형 모드
     if ! show_backups; then

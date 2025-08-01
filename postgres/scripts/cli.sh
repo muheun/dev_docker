@@ -102,7 +102,7 @@ case "$1" in
     restore)
         restore
         ;;
-    help|"")
+    --help|-h|"")
         show_help
         ;;
     *)

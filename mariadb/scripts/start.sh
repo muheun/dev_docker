@@ -88,18 +88,4 @@ echo "MariaDB 서비스 시작 중..."
 cd "$SERVICE_DIR"
 docker-compose up -d
 
-# MariaDB가 준비될 때까지 대기 후 localhost 사용자 생성
-echo "MariaDB 초기화 대기 중..."
-for i in {1..30}; do
-    if docker exec ${CONTAINER_NAME} mariadb -uroot -p"${ROOT_PASSWORD}" -e "SELECT 1" &>/dev/null; then
-        # localhost 사용자 확인 및 생성
-        "$SCRIPT_DIR/ensure-localhost-user.sh"
-        break
-    fi
-    if [ $i -eq 30 ]; then
-        echo "경고: MariaDB가 아직 준비되지 않았습니다."
-    fi
-    sleep 1
-done
-
 echo "서비스가 시작되었습니다. 상태 확인: docker-compose ps"

@@ -117,7 +117,7 @@ case "$1" in
     flush)
         flush_all
         ;;
-    help|"")
+    --help|-h|"")
         show_help
         ;;
     *)
