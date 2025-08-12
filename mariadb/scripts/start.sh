@@ -31,8 +31,8 @@ set_permissions() {
     local uid=${SERVICE_UID:-999}
     local gid=${SERVICE_GID:-999}
     
-  # Windows에서는 권한 설정 건너뛰기
-    if [ "$(detect_os)" = "windows" ]; then
+  # Windows와 macOS에서는 권한 설정 건너뛰기
+    if [ "$(detect_os)" = "windows" ] || [ "$(detect_os)" = "mac" ]; then
         return
     fi
     
