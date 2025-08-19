@@ -11,6 +11,8 @@ YELLOW='\033[1;33m'
 BLUE='\033[0;34m'
 NC='\033[0m' # No Color
 
+# Oracle 환경변수는 Dockerfile에서 영구 설정되어 있음
+
 # .env 파일 로드
 if [ -f "$SERVICE_DIR/.env" ]; then
     set -a
@@ -125,9 +127,9 @@ fi
 if [ -n "$BACKUP_INFO" ] && [ -f "$BACKUP_INFO" ]; then
     echo ""
     echo -e "${YELLOW}백업 정보:${NC}"
-    SCHEMA=$(grep '"schema"' "$BACKUP_INFO" | cut -d'"' -f4)
-    TYPE=$(grep '"backup_type"' "$BACKUP_INFO" | cut -d'"' -f4)
-    DATE=$(grep '"backup_date"' "$BACKUP_INFO" | cut -d'"' -f4)
+    SCHEMA=$(grep '"schema"' "$BACKUP_INFO" | cut -d'"' -f4 | head -1)
+    TYPE=$(grep '"backup_type"' "$BACKUP_INFO" | cut -d'"' -f4 | head -1)
+    DATE=$(grep '"backup_date"' "$BACKUP_INFO" | cut -d'"' -f4 | head -1)
     echo "  스키마: $SCHEMA"
     echo "  타입: $TYPE"
     echo "  날짜: $DATE"
@@ -174,7 +176,7 @@ else
         echo -e "${YELLOW}스키마 복원 중: $SCHEMA${NC}"
         
         # 스키마가 이미 존재하는지 확인
-        SCHEMA_EXISTS=$(docker exec ${CONTAINER_NAME} su - oracle -c "
+        SCHEMA_EXISTS=$(docker exec ${CONTAINER_NAME} bash -l -c "
             echo \"SELECT USERNAME FROM DBA_USERS WHERE USERNAME = UPPER('${SCHEMA}');\" | \
             sqlplus -s sys/${SYS_PASSWORD}@localhost:1521/XE as sysdba | \
             grep -i \"^${SCHEMA}\" | head -1
@@ -182,11 +184,53 @@ else
         
         if [ -n "$SCHEMA_EXISTS" ]; then
             echo -e "${YELLOW}기존 스키마 객체를 대체합니다...${NC}"
-            IMP_OPTIONS="fromuser=${SCHEMA} touser=${SCHEMA} ignore=Y"
+            
+            # 기존 테이블 정리 (CASCADE로 모든 종속 객체도 삭제)
+            echo -e "${YELLOW}기존 테이블 삭제 중...${NC}"
+            docker exec ${CONTAINER_NAME} bash -l -c "
+                sqlplus -s ${SCHEMA}/${APP_PASSWORD}@localhost:1521/XE <<EOF
+                -- 모든 테이블 삭제
+                BEGIN
+                    FOR cur_rec IN (SELECT object_name, object_type
+                                  FROM user_objects 
+                                  WHERE object_type IN ('TABLE','VIEW','SEQUENCE','PROCEDURE','FUNCTION','PACKAGE','TYPE','TRIGGER')
+                                  ORDER BY CASE object_type 
+                                          WHEN 'TABLE' THEN 1
+                                          WHEN 'VIEW' THEN 2
+                                          WHEN 'PROCEDURE' THEN 3
+                                          WHEN 'FUNCTION' THEN 4
+                                          WHEN 'PACKAGE' THEN 5
+                                          WHEN 'TYPE' THEN 6
+                                          WHEN 'TRIGGER' THEN 7
+                                          WHEN 'SEQUENCE' THEN 8
+                                          END)
+                    LOOP
+                        BEGIN
+                            IF cur_rec.object_type = 'TABLE' THEN
+                                EXECUTE IMMEDIATE 'DROP TABLE ' || cur_rec.object_name || ' CASCADE CONSTRAINTS';
+                            ELSIF cur_rec.object_type = 'SEQUENCE' THEN
+                                EXECUTE IMMEDIATE 'DROP SEQUENCE ' || cur_rec.object_name;
+                            ELSIF cur_rec.object_type = 'VIEW' THEN
+                                EXECUTE IMMEDIATE 'DROP VIEW ' || cur_rec.object_name;
+                            ELSIF cur_rec.object_type IN ('PROCEDURE','FUNCTION','PACKAGE','TYPE','TRIGGER') THEN
+                                EXECUTE IMMEDIATE 'DROP ' || cur_rec.object_type || ' ' || cur_rec.object_name;
+                            END IF;
+                        EXCEPTION
+                            WHEN OTHERS THEN
+                                NULL; -- 무시하고 계속
+                        END;
+                    END LOOP;
+                END;
+                /
+                EXIT;
+EOF
+            " 2>/dev/null || true
+            
+            IMP_OPTIONS="fromuser=${SCHEMA} touser=${SCHEMA}"
         else
             echo -e "${YELLOW}새로운 스키마를 생성합니다...${NC}"
             # 스키마 사용자 생성
-            docker exec ${CONTAINER_NAME} su - oracle -c "
+            docker exec ${CONTAINER_NAME} bash -l -c "
                 sqlplus -s sys/${SYS_PASSWORD}@localhost:1521/XE as sysdba <<EOF
                 CREATE USER ${SCHEMA} IDENTIFIED BY ${APP_PASSWORD}
                 DEFAULT TABLESPACE USERS
@@ -220,15 +264,25 @@ else
 fi
 
 # imp 실행 (Oracle 11g)
-docker exec ${CONTAINER_NAME} su - oracle -c "
-    imp system/${SYSTEM_PASSWORD}@localhost:1521/XE \
-        file=${CONTAINER_BACKUP_FILE} \
-        log=${LOG_FILE} \
-        ${IMP_OPTIONS}
-"
+echo ""
+echo -e "${BLUE}imp 실행 중...${NC}"
+echo "백업 파일 크기: $(docker exec ${CONTAINER_NAME} ls -lh "$CONTAINER_BACKUP_FILE" | awk '{print $5}')"
 
-# 복원 결과 확인
-if [ $? -eq 0 ]; then
+docker exec ${CONTAINER_NAME} bash -l -c "imp system/oracle@localhost:1521/XE \
+    file=${CONTAINER_BACKUP_FILE} \
+    log=${LOG_FILE} \
+    ${IMP_OPTIONS}"
+
+# 복원 결과 확인 (imp 로그 파일 내용으로 판단)
+IMPORT_STATUS="실패"
+if docker exec ${CONTAINER_NAME} [ -f "$LOG_FILE" ]; then
+    # 로그에서 성공/실패 판단
+    if docker exec ${CONTAINER_NAME} grep -q "Import terminated successfully" "$LOG_FILE"; then
+        IMPORT_STATUS="성공"
+    fi
+fi
+
+if [ "$IMPORT_STATUS" = "성공" ]; then
     echo ""
     echo -e "${GREEN}✓ 복원이 완료되었습니다!${NC}"
     echo "로그 파일: ${LOG_FILE}"
@@ -244,14 +298,43 @@ if [ $? -eq 0 ]; then
     if [ -n "$SCHEMA" ] && [ "$TYPE" != "full" ]; then
         echo ""
         echo -e "${BLUE}복원된 스키마 정보:${NC}"
-        docker exec ${CONTAINER_NAME} su - oracle -c "
-            echo \"SELECT TABLE_NAME FROM DBA_TABLES WHERE OWNER = UPPER('${SCHEMA}') ORDER BY TABLE_NAME;\" | \
-            sqlplus -s sys/${SYS_PASSWORD}@localhost:1521/XE as sysdba
-        "
+        # 복원된 테이블 수 확인
+        TABLE_COUNT=$(docker exec ${CONTAINER_NAME} bash -l -c "
+            echo \"SELECT COUNT(*) FROM DBA_TABLES WHERE OWNER = UPPER('${SCHEMA}');\" | \
+            sqlplus -s sys/oracle@localhost:1521/XE as sysdba | \
+            grep -E '^[0-9]+$' | head -1
+        " 2>/dev/null)
+        
+        if [ -n "$TABLE_COUNT" ]; then
+            echo "복원된 테이블 수: ${TABLE_COUNT}개"
+            
+            if [ "$TABLE_COUNT" -gt 0 ] && [ "$TABLE_COUNT" -le 20 ]; then
+                echo ""
+                echo "테이블 목록:"
+                docker exec ${CONTAINER_NAME} bash -l -c "
+                    echo \"SELECT TABLE_NAME FROM DBA_TABLES WHERE OWNER = UPPER('${SCHEMA}') ORDER BY TABLE_NAME;\" | \
+                    sqlplus -s sys/oracle@localhost:1521/XE as sysdba
+                " | grep -v '^$' | head -20
+            fi
+        fi
     fi
 else
     echo ""
     echo -e "${RED}✗ 복원 실패${NC}"
-    echo "로그 파일을 확인하세요: ${LOG_FILE}"
+    
+    # 상세한 에러 정보 표시
+    if docker exec ${CONTAINER_NAME} [ -f "$LOG_FILE" ]; then
+        echo "로그 파일 내용 (마지막 20줄):"
+        docker exec ${CONTAINER_NAME} tail -20 "$LOG_FILE" | sed 's/^/  /'
+        echo ""
+    fi
+    
+    echo "로그 파일: ${LOG_FILE}"
+    
+    # 임시 파일 정리
+    if [ "$EXTERNAL_FILE" = true ]; then
+        docker exec ${CONTAINER_NAME} rm -rf "$RESTORE_DIR" 2>/dev/null || true
+    fi
+    
     exit 1
 fi

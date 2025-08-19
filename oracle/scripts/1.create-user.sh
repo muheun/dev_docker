@@ -11,6 +11,8 @@ YELLOW='\033[1;33m'
 BLUE='\033[0;34m'
 NC='\033[0m' # No Color
 
+# Oracle 환경변수는 Dockerfile에서 영구 설정되어 있음
+
 # .env 파일 로드
 if [ -f "$SERVICE_DIR/.env" ]; then
     set -a
@@ -33,11 +35,11 @@ echo ""
 
 # 데이터베이스 준비 상태 확인
 echo -e "${BLUE}데이터베이스 상태 확인 중...${NC}"
-DB_READY=$(docker exec ${CONTAINER_NAME} su - oracle -c "
-    echo 'SELECT 1 FROM DUAL;' | sqlplus -s sys/${SYS_PASSWORD}@localhost:1521/XE as sysdba 2>&1 | grep -c '1'
+DB_READY=$(docker exec ${CONTAINER_NAME} bash -l -c "
+    echo 'SELECT 1 FROM DUAL;' | sqlplus -s sys/${SYS_PASSWORD}@localhost:1521/XE as sysdba 2>/dev/null | grep -q '^[[:space:]]*1[[:space:]]*$' && echo 'OK'
 " 2>/dev/null)
 
-if [ "$DB_READY" != "1" ]; then
+if [ "$DB_READY" != "OK" ]; then
     echo -e "${RED}오류: 데이터베이스가 아직 준비되지 않았습니다.${NC}"
     echo "잠시 후 다시 시도해주세요."
     exit 1
@@ -50,7 +52,7 @@ echo "Oracle 11g XE 단일 인스턴스 모드"
 # 기존 사용자 확인
 echo ""
 echo -e "${BLUE}기존 사용자 확인 중...${NC}"
-USER_EXISTS=$(docker exec ${CONTAINER_NAME} su - oracle -c "
+USER_EXISTS=$(docker exec ${CONTAINER_NAME} bash -l -c "
     echo \"SELECT USERNAME FROM DBA_USERS WHERE USERNAME = UPPER('${APP_USER}');\" | \
     sqlplus -s sys/${SYS_PASSWORD}@localhost:1521/XE as sysdba | \
     grep -i \"^${APP_USER}\" | head -1
@@ -66,7 +68,7 @@ if [ -n "$USER_EXISTS" ]; then
     fi
     
     echo -e "${YELLOW}기존 사용자 삭제 중...${NC}"
-    docker exec ${CONTAINER_NAME} su - oracle -c "
+    docker exec ${CONTAINER_NAME} bash -l -c "
         sqlplus -s sys/${SYS_PASSWORD}@localhost:1521/XE as sysdba <<EOF
         DROP USER ${APP_USER} CASCADE;
         EXIT;
@@ -80,8 +82,8 @@ echo -e "${BLUE}새 사용자 생성 중...${NC}"
 echo "  사용자명: ${APP_USER}"
 echo "  비밀번호: ${APP_PASSWORD}"
 
-CREATE_USER_RESULT=$(docker exec ${CONTAINER_NAME} su - oracle -c "
-    sqlplus sys/${SYS_PASSWORD}@localhost:1521/XE as sysdba <<'EOF'
+CREATE_USER_RESULT=$(docker exec ${CONTAINER_NAME} bash -l -c "
+    sqlplus sys/${SYS_PASSWORD}@localhost:1521/XE as sysdba <<EOF
     -- 사용자 생성
     CREATE USER ${APP_USER} IDENTIFIED BY \"${APP_PASSWORD}\"
     DEFAULT TABLESPACE USERS
@@ -121,8 +123,8 @@ if echo "$CREATE_USER_RESULT" | grep -q "User created"; then
     echo ""
     echo -e "${BLUE}샘플 테이블 생성 중...${NC}"
     
-    docker exec ${CONTAINER_NAME} su - oracle -c "
-        sqlplus ${APP_USER}/${APP_PASSWORD}@localhost:1521/XE <<'EOF'
+    docker exec ${CONTAINER_NAME} bash -l -c "
+        sqlplus ${APP_USER}/${APP_PASSWORD}@localhost:1521/XE <<EOF
         -- 샘플 테이블 생성
         CREATE TABLE employees (
             employee_id    NUMBER(6) PRIMARY KEY,
@@ -183,6 +185,6 @@ EOF
 else
     echo -e "${RED}✗ 사용자 생성 실패${NC}"
     echo "오류 내용:"
-    echo "$CREATE_USER_RESULT" | grep -E "ORA-|ERROR"
+    echo "$CREATE_USER_RESULT" | grep -E "ORA-|ERROR" || echo "$CREATE_USER_RESULT"
     exit 1
 fi

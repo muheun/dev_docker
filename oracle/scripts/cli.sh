@@ -22,6 +22,16 @@ fi
 # 기본값 설정
 CONTAINER_NAME="${CONTAINER_NAME:-dev-oracle1}"
 
+# Oracle 환경변수는 Dockerfile에서 영구 설정되어 있음
+# Oracle 명령어 실행을 위한 헬퍼 함수
+exec_oracle() {
+    docker exec ${1} bash -l -c "${2}"
+}
+
+exec_oracle_it() {
+    docker exec -it ${1} bash -l -c "${2}"
+}
+
 # 도움말 표시
 show_help() {
     echo -e "${GREEN}Oracle CLI 도구${NC}"
@@ -29,7 +39,7 @@ show_help() {
     echo "사용법: $0 <명령어> [옵션...]"
     echo ""
     echo -e "${BLUE}기본 명령어:${NC}"
-    echo "  sql [user] [pass]  - SQL*Plus 실행 (기본: sys as sysdba)"
+    echo "  sql [user] [pass]  - SQL*Plus 실행 (기본: system)"
     echo "  shell              - 컨테이너 bash 쉘 접속"
     echo "  root               - root 권한으로 컨테이너 접속"
     echo "  status             - 데이터베이스 상태 확인"
@@ -39,6 +49,12 @@ show_help() {
     echo "  ps                 - Oracle 프로세스 확인"
     echo "  env                - Oracle 환경변수 확인"
     echo "  exec [cmd]         - Oracle 사용자로 명령 실행"
+    echo ""
+    echo -e "${BLUE}추가 명령어:${NC}"
+    echo "  sessions           - 활성 세션 목록 보기"
+    echo "  tablespaces        - 테이블스페이스 상태 확인"
+    echo "  memory             - 메모리 사용 현황 확인"
+    echo "  locks              - 테이블 락 확인"
     echo ""
     echo -e "${BLUE}예제:${NC}"
     echo "  $0 sql                        # sys로 SQL 접속"
@@ -84,32 +100,29 @@ case "$1" in
         USER="${2}"
         PASS="${3}"
         
-        # Oracle 환경 변수 설정
-        ORACLE_ENV="export ORACLE_HOME=/u01/app/oracle/product/11.2.0/xe && export PATH=\$ORACLE_HOME/bin:\$PATH"
-        
         if [ -z "$USER" ]; then
             # 사용자 지정 없으면 system으로 접속 (기본)
             echo -e "${BLUE}SQL*Plus에 system으로 접속합니다...${NC}"
-            docker exec -it ${CONTAINER_NAME} bash -c "${ORACLE_ENV} && sqlplus system/oracle@localhost:1521/XE"
+            exec_oracle_it ${CONTAINER_NAME} "sqlplus system/oracle@localhost:1521/XE"
         elif [ "$USER" = "sys" ] && [ -z "$PASS" ]; then
             # sys 사용자
             echo -e "${BLUE}SQL*Plus에 sys로 접속합니다...${NC}"
-            docker exec -it ${CONTAINER_NAME} bash -c "${ORACLE_ENV} && sqlplus sys/oracle@localhost:1521/XE as sysdba"
+            exec_oracle_it ${CONTAINER_NAME} "sqlplus sys/oracle@localhost:1521/XE as sysdba"
         elif [ -n "$PASS" ]; then
             # 사용자와 비밀번호 모두 제공된 경우
             echo -e "${BLUE}SQL*Plus에 ${USER}로 접속합니다...${NC}"
             if [ "$USER" = "sys" ]; then
-                docker exec -it ${CONTAINER_NAME} bash -c "${ORACLE_ENV} && sqlplus ${USER}/${PASS}@localhost:1521/XE as sysdba"
+                exec_oracle_it ${CONTAINER_NAME} "sqlplus ${USER}/${PASS}@localhost:1521/XE as sysdba"
             else
-                docker exec -it ${CONTAINER_NAME} bash -c "${ORACLE_ENV} && sqlplus ${USER}/${PASS}@localhost:1521/XE"
+                exec_oracle_it ${CONTAINER_NAME} "sqlplus ${USER}/${PASS}@localhost:1521/XE"
             fi
         else
             # 사용자만 제공된 경우
             echo -e "${BLUE}SQL*Plus에 ${USER}로 접속합니다 (비밀번호 입력 필요)...${NC}"
             if [ "$USER" = "sys" ]; then
-                docker exec -it ${CONTAINER_NAME} bash -c "${ORACLE_ENV} && sqlplus ${USER}@localhost:1521/XE as sysdba"
+                exec_oracle_it ${CONTAINER_NAME} "sqlplus ${USER}@localhost:1521/XE as sysdba"
             else
-                docker exec -it ${CONTAINER_NAME} bash -c "${ORACLE_ENV} && sqlplus ${USER}@localhost:1521/XE"
+                exec_oracle_it ${CONTAINER_NAME} "sqlplus ${USER}@localhost:1521/XE"
             fi
         fi
         ;;
@@ -118,9 +131,6 @@ case "$1" in
         check_container
         echo -e "${GREEN}데이터베이스 상태 확인...${NC}"
         echo ""
-        
-        # Oracle 환경 변수 설정
-        ORACLE_ENV="export ORACLE_HOME=/u01/app/oracle/product/11.2.0/xe && export PATH=\$ORACLE_HOME/bin:\$PATH"
         
         # 프로세스 확인 (Oracle 11g XE는 xe_pmon_XE 패턴)
         if docker exec ${CONTAINER_NAME} pgrep -f "xe_pmon" > /dev/null; then
@@ -136,7 +146,7 @@ case "$1" in
             echo -e "${BLUE}메모리 사용량${NC}: ${MEM_USAGE} MB"
             
             # 리스너 상태
-            if docker exec ${CONTAINER_NAME} bash -c "${ORACLE_ENV} && lsnrctl status" > /dev/null 2>&1; then
+            if docker exec ${CONTAINER_NAME} bash -l -c "lsnrctl status" > /dev/null 2>&1; then
                 echo -e "${BLUE}리스너 상태${NC}: ${GREEN}실행중${NC}"
                 
                 # 포트 리스닝 확인
@@ -148,13 +158,25 @@ case "$1" in
             fi
             
             # 데이터베이스 상태
-            if docker exec ${CONTAINER_NAME} bash -c "${ORACLE_ENV} && echo -e 'SELECT status FROM v\$instance;\nEXIT;' | sqlplus -s sys/oracle@localhost:1521/XE as sysdba" 2>/dev/null | grep -q "OPEN"; then
+            if docker exec ${CONTAINER_NAME} bash -l -c "echo -e 'SELECT status FROM v\$instance;\nEXIT;' | sqlplus -s sys/oracle@localhost:1521/XE as sysdba" 2>/dev/null | grep -q "OPEN"; then
                 echo -e "${BLUE}데이터베이스 상태${NC}: ${GREEN}OPEN${NC}"
             else
                 echo -e "${BLUE}데이터베이스 상태${NC}: ${YELLOW}MOUNTED 또는 CLOSED${NC}"
             fi
             
             # 로그 파일 위치 안내
+            
+            # 활성 세션 수
+            ACTIVE_SESSIONS=$(docker exec ${CONTAINER_NAME} bash -l -c "echo -e 'SELECT COUNT(*) FROM V\$SESSION WHERE STATUS = \'ACTIVE\';\nEXIT;' | sqlplus -s sys/oracle@localhost:1521/XE as sysdba" 2>/dev/null | grep -E '^[0-9]+$' | head -1)
+            if [ -n "$ACTIVE_SESSIONS" ]; then
+                echo -e "${BLUE}활성 세션 수${NC}: ${ACTIVE_SESSIONS}개"
+            fi
+            
+            # 테이블스페이스 사용률
+            echo ""
+            echo -e "${BLUE}테이블스페이스 상태${NC}:"
+            docker exec ${CONTAINER_NAME} bash -l -c "echo -e 'SELECT TABLESPACE_NAME, ROUND(USED_PERCENT, 1) AS USED_PCT FROM DBA_TABLESPACE_USAGE_METRICS ORDER BY USED_PERCENT DESC;\nEXIT;' | sqlplus -s sys/oracle@localhost:1521/XE as sysdba" 2>/dev/null | grep -E '^[A-Z]' | head -5
+            
             echo ""
             echo -e "${BLUE}로그 파일 위치${NC}:"
             echo "  컨테이너 로그: docker logs ${CONTAINER_NAME}"
@@ -169,8 +191,7 @@ case "$1" in
     start)
         check_container
         echo -e "${GREEN}데이터베이스를 시작합니다...${NC}"
-        ORACLE_ENV="export ORACLE_HOME=/u01/app/oracle/product/11.2.0/xe && export PATH=\$ORACLE_HOME/bin:\$PATH"
-        docker exec ${CONTAINER_NAME} bash -c "${ORACLE_ENV} && sqlplus sys/oracle@localhost:1521/XE as sysdba <<EOF
+        exec_oracle ${CONTAINER_NAME} "sqlplus sys/oracle@localhost:1521/XE as sysdba <<EOF
 STARTUP;
 EXIT;
 EOF"
@@ -179,8 +200,7 @@ EOF"
     stop)
         check_container
         echo -e "${YELLOW}데이터베이스를 중지합니다...${NC}"
-        ORACLE_ENV="export ORACLE_HOME=/u01/app/oracle/product/11.2.0/xe && export PATH=\$ORACLE_HOME/bin:\$PATH"
-        docker exec ${CONTAINER_NAME} bash -c "${ORACLE_ENV} && sqlplus sys/oracle@localhost:1521/XE as sysdba <<EOF
+        exec_oracle ${CONTAINER_NAME} "sqlplus sys/oracle@localhost:1521/XE as sysdba <<EOF
 SHUTDOWN IMMEDIATE;
 EXIT;
 EOF"
@@ -189,8 +209,7 @@ EOF"
     restart)
         check_container
         echo -e "${YELLOW}데이터베이스를 재시작합니다...${NC}"
-        ORACLE_ENV="export ORACLE_HOME=/u01/app/oracle/product/11.2.0/xe && export PATH=\$ORACLE_HOME/bin:\$PATH"
-        docker exec ${CONTAINER_NAME} bash -c "${ORACLE_ENV} && sqlplus sys/oracle@localhost:1521/XE as sysdba <<EOF
+        exec_oracle ${CONTAINER_NAME} "sqlplus sys/oracle@localhost:1521/XE as sysdba <<EOF
 SHUTDOWN IMMEDIATE;
 STARTUP;
 EXIT;
@@ -212,8 +231,7 @@ EOF"
     env)
         check_container
         echo -e "${GREEN}Oracle 환경변수...${NC}"
-        ORACLE_ENV="export ORACLE_HOME=/u01/app/oracle/product/11.2.0/xe && export PATH=\$ORACLE_HOME/bin:\$PATH"
-        docker exec ${CONTAINER_NAME} bash -c "${ORACLE_ENV} && env | grep -E '(ORACLE|NLS|PATH|LD_LIBRARY)' | sort"
+        docker exec ${CONTAINER_NAME} env | grep -E '(ORACLE|NLS|PATH|LD_LIBRARY)' | sort
         ;;
     
     exec)
@@ -223,11 +241,47 @@ EOF"
             echo -e "${RED}오류: 실행할 명령어를 지정하세요${NC}"
             exit 1
         fi
-        ORACLE_ENV="export ORACLE_HOME=/u01/app/oracle/product/11.2.0/xe && export PATH=\$ORACLE_HOME/bin:\$PATH"
-        docker exec -it ${CONTAINER_NAME} bash -c "${ORACLE_ENV} && $*"
+        exec_oracle_it ${CONTAINER_NAME} "$*"
+        ;;
+    
+    sessions)
+        check_container
+        echo -e "${GREEN}활성 세션 목록...${NC}"
+        docker exec ${CONTAINER_NAME} bash -l -c "
+            echo \"SELECT SID, SERIAL#, USERNAME, STATUS, PROGRAM FROM V\\\$SESSION WHERE STATUS = 'ACTIVE' AND USERNAME IS NOT NULL ORDER BY SID;\" | \
+            sqlplus -s sys/oracle@localhost:1521/XE as sysdba"
+        ;;
+    
+    tablespaces)
+        check_container
+        echo -e "${GREEN}테이블스페이스 상태...${NC}"
+        docker exec ${CONTAINER_NAME} bash -l -c "
+            echo 'SELECT TABLESPACE_NAME, ROUND(BYTES/(1024*1024),2) MB_SIZE, ROUND((BYTES-FREE_BYTES)/(1024*1024),2) MB_USED, ROUND(((BYTES-FREE_BYTES)/BYTES)*100,2) PCT_USED FROM (SELECT DF.TABLESPACE_NAME, DF.BYTES, NVL(FS.BYTES,0) FREE_BYTES FROM (SELECT TABLESPACE_NAME, SUM(BYTES) BYTES FROM DBA_DATA_FILES GROUP BY TABLESPACE_NAME) DF LEFT JOIN (SELECT TABLESPACE_NAME, SUM(BYTES) BYTES FROM DBA_FREE_SPACE GROUP BY TABLESPACE_NAME) FS ON DF.TABLESPACE_NAME = FS.TABLESPACE_NAME) ORDER BY PCT_USED DESC;' | \
+            sqlplus -s sys/oracle@localhost:1521/XE as sysdba"
+        ;;
+    
+    memory)
+        check_container
+        echo -e "${GREEN}메모리 사용 현황...${NC}"
+        echo ""
+        echo -e "${BLUE}SGA 정보:${NC}"
+        # Oracle 11g XE에서는 V$SGA_DYNAMIC_COMPONENTS 대신 V$SGA 사용
+        docker exec ${CONTAINER_NAME} bash -l -c "
+            echo 'SELECT NAME, VALUE/(1024*1024) MB FROM V\$SGA ORDER BY VALUE DESC;' | \
+            sqlplus -s sys/oracle@localhost:1521/XE as sysdba" 2>/dev/null
+        echo ""
+        echo -e "${BLUE}프로세스 메모리:${NC}"
+        docker exec ${CONTAINER_NAME} ps aux | grep xe_ | grep -v grep | awk '{sum += $6} END {printf "총 메모리 사용량: %.2f MB\n", sum/1024}' 2>/dev/null || echo "메모리 정보를 가져올 수 없습니다."
+        ;;
+    
+    locks)
+        check_container
+        echo -e "${GREEN}테이블 락 확인...${NC}"
+        docker exec ${CONTAINER_NAME} bash -l -c "
+            echo 'SELECT S.SID, S.SERIAL#, S.USERNAME, O.OBJECT_NAME, L.LOCKED_MODE FROM V\$LOCKED_OBJECT L, V\$SESSION S, DBA_OBJECTS O WHERE L.SESSION_ID = S.SID AND L.OBJECT_ID = O.OBJECT_ID ORDER BY S.SID;' | \
+            sqlplus -s sys/oracle@localhost:1521/XE as sysdba"
         ;;
 
-    
     "")
         show_help
         ;;

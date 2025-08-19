@@ -1,17 +1,18 @@
 services:
   oracle:
-    image: oracleinanutshell/oracle-xe-11g
+    image: dev-oracle1-custom
     container_name: ${CONTAINER_NAME}
     ports:
       - "${PORT:-11521}:1521"
     environment:
       TZ: ${TIMEZONE:-Asia/Seoul}
     volumes:
-      - ./data:/opt/oracle/oradata
+      # 데이터 영속성을 위한 볼륨 매핑 (startup-wrapper.sh에서 자동 처리)
+      - ./data:/u01/app/oracle/oradata
       - ./dump:/dump
-    # 데이터베이스 연결 상태 확인
+    # 데이터베이스 연결 상태 확인 (환경변수가 이미 설정됨)
     healthcheck:
-      test: ["CMD", "bash", "-c", "export ORACLE_HOME=/u01/app/oracle/product/11.2.0/xe && export PATH=$$ORACLE_HOME/bin:$$PATH && echo 'SELECT 1 FROM DUAL;' | sqlplus -s system/oracle@localhost:1521/XE"]
+      test: ["CMD", "bash", "-l", "-c", "echo 'SELECT 1 FROM DUAL;' | sqlplus -s system/oracle@localhost:1521/XE"]
       interval: 30s
       timeout: 10s
       retries: 5
