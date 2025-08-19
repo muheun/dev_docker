@@ -99,7 +99,7 @@ case "$1" in
         TARGET_SCHEMA=$1
         
         # 스키마 존재 확인
-        SCHEMA_EXISTS=$(docker exec ${CONTAINER_NAME} bash -c "
+        SCHEMA_EXISTS=$(docker exec ${CONTAINER_NAME} su - oracle -c "
             echo \"SELECT USERNAME FROM DBA_USERS WHERE USERNAME = UPPER('${TARGET_SCHEMA}');\" | \
             sqlplus -s sys/${SYS_PASSWORD}@localhost:1521/XE as sysdba | \
             grep -i \"^${TARGET_SCHEMA}\" | head -1
@@ -124,61 +124,40 @@ echo "백업 위치: $BACKUP_PATH"
 echo ""
 
 # Oracle 버전 확인
-ORACLE_VERSION=$(docker exec ${CONTAINER_NAME} bash -c "
+ORACLE_VERSION=$(docker exec ${CONTAINER_NAME} su - oracle -c "
     echo 'SELECT BANNER FROM V\$VERSION WHERE ROWNUM = 1;' | \
     sqlplus -s sys/${SYS_PASSWORD}@localhost:1521/XE as sysdba | \
     grep 'Oracle' | head -1
 " 2>/dev/null)
 
-# Data Pump 디렉토리 생성
-echo -e "${YELLOW}Data Pump 디렉토리 설정 중...${NC}"
-docker exec ${CONTAINER_NAME} bash -c "
-    sqlplus -s sys/${SYS_PASSWORD}@localhost:1521/XE as sysdba <<EOF
-    CREATE OR REPLACE DIRECTORY BACKUP_DIR AS '/dump';
-    GRANT READ, WRITE ON DIRECTORY BACKUP_DIR TO PUBLIC;
-    EXIT;
-EOF
-" > /dev/null 2>&1
+# Oracle 11g는 exp/imp 사용 (Data Pump 대신)
+echo -e "${YELLOW}백업 준비 중...${NC}"
 
-# 백업 실행
+# 백업 실행 (Oracle 11g는 exp 사용)
 if [ "$BACKUP_MODE" = "full" ]; then
     echo -e "${YELLOW}전체 데이터베이스 백업 중...${NC}"
     
-    # 전체 백업 (expdp 사용)
-    docker exec ${CONTAINER_NAME} bash -c "
-        cd /dump
-        expdp system/${SYSTEM_PASSWORD}@localhost:1521/XE \
+    # 전체 백업 (exp 사용)
+    docker exec ${CONTAINER_NAME} su - oracle -c "
+        exp system/${SYSTEM_PASSWORD}@localhost:1521/XE \
             full=Y \
-            directory=BACKUP_DIR \
-            dumpfile=backup.dmp \
-            logfile=backup.log \
-            flashback_time=SYSTIMESTAMP
+            file=/dump/${TIMESTAMP}_${TARGET_SCHEMA}/backup.dmp \
+            log=/dump/${TIMESTAMP}_${TARGET_SCHEMA}/backup.log \
+            compress=Y \
+            consistent=Y
     "
-    
-    # 파일 이동
-    docker exec ${CONTAINER_NAME} bash -c "
-        mv /dump/backup.dmp /dump/${TIMESTAMP}_${TARGET_SCHEMA}/
-        mv /dump/backup.log /dump/${TIMESTAMP}_${TARGET_SCHEMA}/
-    " 2>/dev/null
 else
     echo -e "${YELLOW}스키마 백업 중: ${TARGET_SCHEMA}${NC}"
     
-    # 스키마 백업 (expdp 사용)
-    docker exec ${CONTAINER_NAME} bash -c "
-        cd /dump
-        expdp system/${SYSTEM_PASSWORD}@localhost:1521/XE \
-            schemas=${TARGET_SCHEMA} \
-            directory=BACKUP_DIR \
-            dumpfile=backup.dmp \
-            logfile=backup.log \
-            flashback_time=SYSTIMESTAMP
+    # 스키마 백업 (exp 사용)
+    docker exec ${CONTAINER_NAME} su - oracle -c "
+        exp system/${SYSTEM_PASSWORD}@localhost:1521/XE \
+            owner=${TARGET_SCHEMA} \
+            file=/dump/${TIMESTAMP}_${TARGET_SCHEMA}/backup.dmp \
+            log=/dump/${TIMESTAMP}_${TARGET_SCHEMA}/backup.log \
+            compress=Y \
+            consistent=Y
     "
-    
-    # 파일 이동
-    docker exec ${CONTAINER_NAME} bash -c "
-        mv /dump/backup.dmp /dump/${TIMESTAMP}_${TARGET_SCHEMA}/
-        mv /dump/backup.log /dump/${TIMESTAMP}_${TARGET_SCHEMA}/
-    " 2>/dev/null
 fi
 
 # 백업 성공 여부 확인

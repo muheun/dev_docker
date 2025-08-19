@@ -146,16 +146,9 @@ fi
 # 타임스탬프 생성 (로그용)
 TIMESTAMP=$(date +%Y%m%d_%H%M%S)
 
-# Data Pump 디렉토리 설정
+# Oracle 11g는 imp 사용 (Data Pump 대신)
 echo ""
-echo -e "${YELLOW}Data Pump 디렉토리 설정 중...${NC}"
-docker exec ${CONTAINER_NAME} bash -c "
-    sqlplus -s sys/${SYS_PASSWORD}@localhost:1521/XE as sysdba <<EOF
-    CREATE OR REPLACE DIRECTORY BACKUP_DIR AS '/dump';
-    GRANT READ, WRITE ON DIRECTORY BACKUP_DIR TO PUBLIC;
-    EXIT;
-EOF
-" > /dev/null 2>&1
+echo -e "${YELLOW}복원 준비 중...${NC}"
 
 # 외부 파일인 경우 컨테이너로 복사
 if [ "$EXTERNAL_FILE" = true ]; then
@@ -173,7 +166,7 @@ fi
 if [ "$TYPE" = "full" ]; then
     echo ""
     echo -e "${YELLOW}전체 데이터베이스 복원 중...${NC}"
-    IMPDP_OPTIONS="full=Y"
+    IMP_OPTIONS="full=Y ignore=Y"
 else
     # 스키마 복원
     if [ -n "$SCHEMA" ]; then
@@ -181,7 +174,7 @@ else
         echo -e "${YELLOW}스키마 복원 중: $SCHEMA${NC}"
         
         # 스키마가 이미 존재하는지 확인
-        SCHEMA_EXISTS=$(docker exec ${CONTAINER_NAME} bash -c "
+        SCHEMA_EXISTS=$(docker exec ${CONTAINER_NAME} su - oracle -c "
             echo \"SELECT USERNAME FROM DBA_USERS WHERE USERNAME = UPPER('${SCHEMA}');\" | \
             sqlplus -s sys/${SYS_PASSWORD}@localhost:1521/XE as sysdba | \
             grep -i \"^${SCHEMA}\" | head -1
@@ -189,11 +182,11 @@ else
         
         if [ -n "$SCHEMA_EXISTS" ]; then
             echo -e "${YELLOW}기존 스키마 객체를 대체합니다...${NC}"
-            IMPDP_OPTIONS="schemas=${SCHEMA} table_exists_action=REPLACE"
+            IMP_OPTIONS="fromuser=${SCHEMA} touser=${SCHEMA} ignore=Y"
         else
             echo -e "${YELLOW}새로운 스키마를 생성합니다...${NC}"
             # 스키마 사용자 생성
-            docker exec ${CONTAINER_NAME} bash -c "
+            docker exec ${CONTAINER_NAME} su - oracle -c "
                 sqlplus -s sys/${SYS_PASSWORD}@localhost:1521/XE as sysdba <<EOF
                 CREATE USER ${SCHEMA} IDENTIFIED BY ${APP_PASSWORD}
                 DEFAULT TABLESPACE USERS
@@ -205,13 +198,13 @@ else
                 EXIT;
 EOF
             "
-            IMPDP_OPTIONS="schemas=${SCHEMA}"
+            IMP_OPTIONS="fromuser=${SCHEMA} touser=${SCHEMA}"
         fi
     else
         # 스키마 정보가 없는 경우 (외부 파일)
         echo ""
         echo -e "${YELLOW}전체 덤프 파일 복원 중...${NC}"
-        IMPDP_OPTIONS="full=Y"
+        IMP_OPTIONS="full=Y ignore=Y"
     fi
 fi
 
@@ -226,13 +219,12 @@ else
     LOG_FILE="/dump/$(basename $(dirname $BACKUP_FILE))/restore_${TIMESTAMP}.log"
 fi
 
-# impdp 실행
-docker exec ${CONTAINER_NAME} bash -c "
-    impdp system/${SYSTEM_PASSWORD}@localhost:1521/XE \
-        directory=BACKUP_DIR \
-        dumpfile=$(basename $CONTAINER_BACKUP_FILE) \
-        logfile=restore_${TIMESTAMP}.log \
-        ${IMPDP_OPTIONS}
+# imp 실행 (Oracle 11g)
+docker exec ${CONTAINER_NAME} su - oracle -c "
+    imp system/${SYSTEM_PASSWORD}@localhost:1521/XE \
+        file=${CONTAINER_BACKUP_FILE} \
+        log=${LOG_FILE} \
+        ${IMP_OPTIONS}
 "
 
 # 복원 결과 확인
@@ -252,7 +244,7 @@ if [ $? -eq 0 ]; then
     if [ -n "$SCHEMA" ] && [ "$TYPE" != "full" ]; then
         echo ""
         echo -e "${BLUE}복원된 스키마 정보:${NC}"
-        docker exec ${CONTAINER_NAME} bash -c "
+        docker exec ${CONTAINER_NAME} su - oracle -c "
             echo \"SELECT TABLE_NAME FROM DBA_TABLES WHERE OWNER = UPPER('${SCHEMA}') ORDER BY TABLE_NAME;\" | \
             sqlplus -s sys/${SYS_PASSWORD}@localhost:1521/XE as sysdba
         "

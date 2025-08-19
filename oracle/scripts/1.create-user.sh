@@ -33,7 +33,7 @@ echo ""
 
 # 데이터베이스 준비 상태 확인
 echo -e "${BLUE}데이터베이스 상태 확인 중...${NC}"
-DB_READY=$(docker exec ${CONTAINER_NAME} bash -c "
+DB_READY=$(docker exec ${CONTAINER_NAME} su - oracle -c "
     echo 'SELECT 1 FROM DUAL;' | sqlplus -s sys/${SYS_PASSWORD}@localhost:1521/XE as sysdba 2>&1 | grep -c '1'
 " 2>/dev/null)
 
@@ -43,16 +43,14 @@ if [ "$DB_READY" != "1" ]; then
     exit 1
 fi
 
-# PDB 확인 (21c XE는 기본적으로 PDB를 사용하지 않음)
+# Oracle 11g는 PDB를 지원하지 않음
 echo -e "${BLUE}데이터베이스 구성 확인 중...${NC}"
-PDB_COUNT=$(docker exec ${CONTAINER_NAME} bash -c "
-    echo 'SHOW PDBS' | sqlplus -s sys/${SYS_PASSWORD}@localhost:1521/XE as sysdba 2>&1 | grep -c 'PDB'
-" 2>/dev/null)
+echo "Oracle 11g XE 단일 인스턴스 모드"
 
 # 기존 사용자 확인
 echo ""
 echo -e "${BLUE}기존 사용자 확인 중...${NC}"
-USER_EXISTS=$(docker exec ${CONTAINER_NAME} bash -c "
+USER_EXISTS=$(docker exec ${CONTAINER_NAME} su - oracle -c "
     echo \"SELECT USERNAME FROM DBA_USERS WHERE USERNAME = UPPER('${APP_USER}');\" | \
     sqlplus -s sys/${SYS_PASSWORD}@localhost:1521/XE as sysdba | \
     grep -i \"^${APP_USER}\" | head -1
@@ -68,7 +66,7 @@ if [ -n "$USER_EXISTS" ]; then
     fi
     
     echo -e "${YELLOW}기존 사용자 삭제 중...${NC}"
-    docker exec ${CONTAINER_NAME} bash -c "
+    docker exec ${CONTAINER_NAME} su - oracle -c "
         sqlplus -s sys/${SYS_PASSWORD}@localhost:1521/XE as sysdba <<EOF
         DROP USER ${APP_USER} CASCADE;
         EXIT;
@@ -82,7 +80,7 @@ echo -e "${BLUE}새 사용자 생성 중...${NC}"
 echo "  사용자명: ${APP_USER}"
 echo "  비밀번호: ${APP_PASSWORD}"
 
-CREATE_USER_RESULT=$(docker exec ${CONTAINER_NAME} bash -c "
+CREATE_USER_RESULT=$(docker exec ${CONTAINER_NAME} su - oracle -c "
     sqlplus sys/${SYS_PASSWORD}@localhost:1521/XE as sysdba <<'EOF'
     -- 사용자 생성
     CREATE USER ${APP_USER} IDENTIFIED BY \"${APP_PASSWORD}\"
@@ -102,9 +100,9 @@ CREATE_USER_RESULT=$(docker exec ${CONTAINER_NAME} bash -c "
     GRANT CREATE TYPE TO ${APP_USER};
     GRANT CREATE SESSION TO ${APP_USER};
     
-    -- 디버깅 권한
-    GRANT DEBUG CONNECT SESSION TO ${APP_USER};
-    GRANT DEBUG ANY PROCEDURE TO ${APP_USER};
+    -- Oracle 11g에서는 DEBUG 권한이 다름
+    -- GRANT DEBUG CONNECT SESSION TO ${APP_USER};
+    -- GRANT DEBUG ANY PROCEDURE TO ${APP_USER};
     
     -- 확인
     SELECT USERNAME, ACCOUNT_STATUS, DEFAULT_TABLESPACE 
@@ -123,7 +121,7 @@ if echo "$CREATE_USER_RESULT" | grep -q "User created"; then
     echo ""
     echo -e "${BLUE}샘플 테이블 생성 중...${NC}"
     
-    docker exec ${CONTAINER_NAME} bash -c "
+    docker exec ${CONTAINER_NAME} su - oracle -c "
         sqlplus ${APP_USER}/${APP_PASSWORD}@localhost:1521/XE <<'EOF'
         -- 샘플 테이블 생성
         CREATE TABLE employees (

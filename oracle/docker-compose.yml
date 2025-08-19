@@ -1,27 +1,21 @@
 services:
   oracle:
-    build: .
+    image: oracleinanutshell/oracle-xe-11g
     container_name: ${CONTAINER_NAME}
-    restart: unless-stopped
-    environment:
-      ORACLE_PWD: ${SYS_PASSWORD}
-      ORACLE_CHARACTERSET: ${ORACLE_CHARACTERSET:-AL32UTF8}
-      ENABLE_ARCHIVELOG: true
-      TZ: ${TIMEZONE:-Asia/Seoul}
     ports:
       - "${PORT:-11521}:1521"
-      - "${EM_PORT:-15500}:5500"
+    environment:
+      TZ: ${TIMEZONE:-Asia/Seoul}
     volumes:
       - ./data:/opt/oracle/oradata
-      - ./init:/docker-entrypoint-initdb.d:ro
       - ./dump:/dump
-    shm_size: 2gb
+    # 데이터베이스 연결 상태 확인
     healthcheck:
-      test: ["CMD", "sqlplus", "-s", "sys/${SYS_PASSWORD}@localhost:1521/XE as sysdba", "@/dev/stdin", "<<<", "select 1 from dual;"]
+      test: ["CMD", "bash", "-c", "export ORACLE_HOME=/u01/app/oracle/product/11.2.0/xe && export PATH=$$ORACLE_HOME/bin:$$PATH && echo 'SELECT 1 FROM DUAL;' | sqlplus -s system/oracle@localhost:1521/XE"]
       interval: 30s
       timeout: 10s
       retries: 5
-      start_period: 5m
+      start_period: 2m
 
 networks:
   default:
