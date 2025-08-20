@@ -3,31 +3,47 @@
 # PostgreSQL 사용자 생성 스크립트
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SERVICE_DIR="$(dirname "$SCRIPT_DIR")"
+PROJECT_ROOT="$(dirname "$(dirname "$SCRIPT_DIR")")"
 
-# .env 파일 로드
-if [ -f "$SERVICE_DIR/.env" ]; then
-    set -a
-    source "$SERVICE_DIR/.env"
-    set +a
+# 공통 함수 라이브러리 로드
+source "$PROJECT_ROOT/scripts/common.sh"
+
+# 스크립트 초기화
+init_script "PostgreSQL 사용자 생성" "$SERVICE_DIR"
+
+# 컨테이너 실행 확인
+check_container "$CONTAINER_NAME"
+
+# 사용자 정보 수집
+if [ $# -eq 0 ]; then
+    # 파라미터가 없으면 대화형 모드
+    collect_user_info "postgres" "" "" ""
+    NEW_USER="$USER_INPUT_USERNAME"
+    NEW_PASSWORD="$USER_INPUT_PASSWORD"
+    NEW_DATABASE="$USER_INPUT_DATABASE"
+elif [ $# -lt 3 ]; then
+    # 파라미터가 부족하면 사용법 표시 후 대화형 모드
+    print_warning "일부 파라미터가 누락되었습니다."
+    echo ""
+    echo -e "${BLUE}사용법:${NC} $0 <사용자명> <비밀번호> <데이터베이스명>"
+    echo -e "${BLUE}예:${NC} $0 testuser test123! testdb"
+    echo ""
+    echo "누락된 정보를 입력해주세요:"
+    
+    collect_user_info "postgres" "${1:-}" "${2:-}" "${3:-}"
+    NEW_USER="$USER_INPUT_USERNAME"
+    NEW_PASSWORD="$USER_INPUT_PASSWORD"
+    NEW_DATABASE="$USER_INPUT_DATABASE"
 else
-    echo "오류: .env 파일을 찾을 수 없습니다."
-    exit 1
+    # 모든 파라미터가 있으면 기존 방식 유지
+    NEW_USER=$1
+    NEW_PASSWORD=$2
+    NEW_DATABASE=$3
 fi
 
-# 사용법 표시
-if [ $# -lt 3 ]; then
-    echo "사용법: $0 <사용자명> <비밀번호> <데이터베이스명>"
-    echo "예: $0 testuser test123! testdb"
-    exit 1
-fi
-
-NEW_USER=$1
-NEW_PASSWORD=$2
-NEW_DATABASE=$3
-
-echo "새 사용자 생성 중..."
-echo "사용자: $NEW_USER"
-echo "데이터베이스: $NEW_DATABASE"
+print_section "새 사용자 생성"
+print_info "사용자: $NEW_USER"
+print_info "데이터베이스: $NEW_DATABASE"
 
 # SQL 명령 실행
 docker exec ${CONTAINER_NAME} psql -U ${USER} -d postgres << EOF
@@ -46,10 +62,31 @@ GRANT ALL PRIVILEGES ON DATABASE ${NEW_DATABASE} TO ${NEW_USER};
 EOF
 
 if [ $? -eq 0 ]; then
-    echo ""
-    echo "사용자가 성공적으로 생성되었습니다!"
-    echo "접속 테스트: docker exec -it ${CONTAINER_NAME} psql -U $NEW_USER -d $NEW_DATABASE"
+    print_success "사용자가 성공적으로 생성되었습니다!"
+    
+    # 연결 테스트
+    print_info "연결을 테스트합니다..."
+    if docker exec ${CONTAINER_NAME} psql -U ${NEW_USER} -d ${NEW_DATABASE} -c "SELECT current_user, current_database();" >/dev/null 2>&1; then
+        print_success "연결 테스트 성공!"
+        
+        CONNECTION_INFO="호스트: localhost
+포트: ${PORT}
+사용자: ${NEW_USER}
+비밀번호: ${NEW_PASSWORD}
+데이터베이스: ${NEW_DATABASE}
+인코딩: ${ENCODING}
+콜레이션: ${COLLATION}
+
+접속 방법:
+1. 컨테이너 내부: docker exec -it ${CONTAINER_NAME} psql -U ${NEW_USER} -d ${NEW_DATABASE}
+2. 호스트에서: psql -h localhost -p ${PORT} -U ${NEW_USER} -d ${NEW_DATABASE}
+3. CLI 도구: ./scripts/cli.sh sql ${NEW_USER} ${NEW_DATABASE}"
+
+        print_completion "PostgreSQL" "사용자 생성" "$CONNECTION_INFO"
+    else
+        print_warning "연결 테스트 실패"
+        print_info "사용자가 생성되었지만 연결에 문제가 있을 수 있습니다."
+    fi
 else
-    echo "오류: 사용자 생성 실패"
-    exit 1
+    print_error "사용자 생성 실패"
 fi

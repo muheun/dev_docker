@@ -21,10 +21,14 @@ else
     exit 1
 fi
 
-# --down 옵션 확인
+# 옵션 확인
 DOWN_OPTION=false
+DOWN_VOLUME_OPTION=false
 if [ "$1" = "--down" ]; then
     DOWN_OPTION=true
+elif [ "$1" = "--down-volume" ]; then
+    DOWN_OPTION=true
+    DOWN_VOLUME_OPTION=true
 fi
 
 # 컨테이너 실행 상태 확인
@@ -44,13 +48,29 @@ fi
 
 if [ "$DOWN_OPTION" = true ]; then
     # 컨테이너 중지 및 제거
-    echo -e "${BLUE}Oracle 서비스를 중지하고 컨테이너를 제거합니다...${NC}"
+    if [ "$DOWN_VOLUME_OPTION" = true ]; then
+        echo -e "${BLUE}Oracle 서비스를 중지하고 컨테이너와 볼륨을 제거합니다...${NC}"
+        echo -e "${RED}경고: 모든 데이터가 영구적으로 삭제됩니다!${NC}"
+    else
+        echo -e "${BLUE}Oracle 서비스를 중지하고 컨테이너를 제거합니다...${NC}"
+    fi
+    
     cd "$SERVICE_DIR"
-    docker-compose down
+    if [ "$DOWN_VOLUME_OPTION" = true ]; then
+        docker-compose down -v
+    else
+        docker-compose down
+    fi
     
     echo ""
-    echo -e "${GREEN}✓ Oracle 서비스가 중지되고 컨테이너가 제거되었습니다.${NC}"
-    echo -e "${YELLOW}주의: 데이터는 ./data 디렉토리에 보존됩니다.${NC}"
+    if [ "$DOWN_VOLUME_OPTION" = true ]; then
+        echo -e "${GREEN}✓ Oracle 서비스가 중지되고 컨테이너와 볼륨이 제거되었습니다.${NC}"
+        echo -e "${RED}모든 데이터가 삭제되었습니다.${NC}"
+    else
+        echo -e "${GREEN}✓ Oracle 서비스가 중지되고 컨테이너가 제거되었습니다.${NC}"
+        echo -e "${YELLOW}주의: 데이터는 Named Volume (oracle_data)에 보존됩니다.${NC}"
+        echo -e "${BLUE}볼륨도 삭제하려면: $0 --down-volume${NC}"
+    fi
 else
     # 컨테이너만 중지
     echo -e "${BLUE}Oracle 서비스를 중지합니다...${NC}"
@@ -68,7 +88,8 @@ else
         docker ps -a --filter "name=${CONTAINER_NAME}" --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"
         echo ""
         echo -e "${YELLOW}팁: 컨테이너를 완전히 제거하려면 다음 명령을 사용하세요:${NC}"
-        echo "  $0 --down"
+        echo "  $0 --down           # 컨테이너만 제거 (데이터 보존)"
+        echo "  $0 --down-volume    # 컨테이너와 볼륨 모두 제거 (데이터 삭제)"
     else
         echo -e "${RED}✗ 컨테이너 중지 실패${NC}"
         exit 1

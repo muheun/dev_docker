@@ -3,81 +3,66 @@
 # MariaDB 백업 스크립트
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SERVICE_DIR="$(dirname "$SCRIPT_DIR")"
+PROJECT_ROOT="$(dirname "$(dirname "$SCRIPT_DIR)")"
 
-# 색상 정의
-RED='\033[0;31m'
-GREEN='\033[0;32m'
-YELLOW='\033[1;33m'
-BLUE='\033[0;34m'
-NC='\033[0m' # No Color
+# 공통 함수 라이브러리 로드
+source "$PROJECT_ROOT/scripts/common.sh"
 
-# .env 파일 로드
-if [ -f "$SERVICE_DIR/.env" ]; then
-    set -a
-    source "$SERVICE_DIR/.env"
-    set +a
-else
-    echo -e "${RED}오류: .env 파일을 찾을 수 없습니다.${NC}"
-    exit 1
-fi
+# 스크립트 초기화
+init_script "MariaDB 백업" "$SERVICE_DIR"
 
 # 컨테이너 실행 확인
-if ! docker ps --format '{{.Names}}' | grep -q "^${CONTAINER_NAME}$"; then
-    echo -e "${RED}오류: ${CONTAINER_NAME} 컨테이너가 실행 중이지 않습니다!${NC}"
-    echo "먼저 서비스를 시작하세요: ./scripts/start.sh"
-    exit 1
-fi
+check_container "$CONTAINER_NAME"
 
-# 사용법 표시
-show_usage() {
-    echo -e "${GREEN}MariaDB 백업 도구${NC}"
-    echo ""
-    echo "사용법: $0 [옵션] [데이터베이스명]"
-    echo ""
-    echo -e "${BLUE}옵션:${NC}"
-    echo "  list           백업 목록 보기"
-    echo "  all            모든 데이터베이스 백업"
-    echo "  [데이터베이스명]  특정 데이터베이스 백업"
-    echo "  -h|--help      이 도움말 표시"
-    echo ""
-    echo -e "${BLUE}예제:${NC}"
-    echo "  $0              # 기본 데이터베이스(${DATABASE}) 백업"
-    echo "  $0 list         # 백업 목록 보기"
-    echo "  $0 all          # 모든 데이터베이스 백업"
-    echo "  $0 mydb         # mydb 데이터베이스 백업"
-}
-
-# 백업 목록 표시
+# 기존 백업 목록 표시 함수
 show_backup_list() {
-    echo -e "${GREEN}백업 목록:${NC}"
-    echo ""
+    print_section "백업 목록"
     if [ -d "${BACKUP_DIR}" ]; then
         for dir in ${BACKUP_DIR}/*/; do
             if [ -d "$dir" ] && [ -f "${dir}backup_info.json" ]; then
                 dirname=$(basename "$dir")
-                # 백업 정보 읽기
                 if [ -f "${dir}backup.sql.gz" ]; then
                     FILE_SIZE=$(ls -lh "${dir}backup.sql.gz" | awk '{print $5}')
-                    DATABASE=$(grep '"database"' "${dir}backup_info.json" | cut -d'"' -f4)
+                    DATABASE_NAME=$(grep '"database"' "${dir}backup_info.json" | cut -d'"' -f4)
                     DATE=$(grep '"backup_date"' "${dir}backup_info.json" | cut -d'"' -f4 | cut -d'T' -f1)
+                    TYPE=$(grep '"backup_type"' "${dir}backup_info.json" | cut -d'"' -f4)
                     
                     echo "  $dirname"
-                    echo "    데이터베이스: $DATABASE"
+                    echo "    타입: $TYPE"
+                    echo "    데이터베이스: $DATABASE_NAME"
                     echo "    날짜: $DATE"
                     echo "    크기: $FILE_SIZE"
                     echo ""
                 fi
             fi
-        done 2>/dev/null || echo "백업이 없습니다."
+        done 2>/dev/null || echo "  백업이 없습니다."
     else
-        echo "백업 디렉토리가 없습니다."
+        echo "  백업 디렉토리가 없습니다."
     fi
 }
 
-# 첫 번째 인자 처리
+# 백업 모드 결정
+BACKUP_MODE=""
+TARGET_DB=""
+
+# 파라미터 처리
 case "$1" in
     --help|-h)
-        show_usage
+        echo -e "${GREEN}MariaDB 백업 도구${NC}"
+        echo ""
+        echo "사용법: $0 [옵션] [데이터베이스명]"
+        echo ""
+        echo -e "${BLUE}옵션:${NC}"
+        echo "  list           백업 목록 보기"
+        echo "  all            모든 데이터베이스 백업"
+        echo "  [데이터베이스명]  특정 데이터베이스 백업"
+        echo "  -h|--help      이 도움말 표시"
+        echo ""
+        echo -e "${BLUE}예제:${NC}"
+        echo "  $0              # 대화형 모드"
+        echo "  $0 list         # 백업 목록 보기"
+        echo "  $0 all          # 모든 데이터베이스 백업"
+        echo "  $0 ${DATABASE}        # 특정 데이터베이스 백업"
         exit 0
         ;;
     list)
@@ -89,21 +74,48 @@ case "$1" in
         TARGET_DB="all_databases"
         ;;
     "")
-        BACKUP_MODE="single"
-        TARGET_DB=${DATABASE}
+        # 대화형 모드
+        print_info "대화형 백업 모드를 시작합니다."
+        
+        backup_choice=$(select_backup_type "mariadb" "$DATABASE")
+        if [ $? -ne 0 ]; then
+            exit 0
+        fi
+        
+        case "$backup_choice" in
+            0)  # 기본 데이터베이스 백업
+                BACKUP_MODE="single"
+                TARGET_DB="$DATABASE"
+                ;;
+            1)  # 특정 데이터베이스 백업
+                BACKUP_MODE="single"
+                read_input "백업할 데이터베이스명" "$DATABASE" TARGET_DB
+                ;;
+            2)  # 백업 목록 보기
+                show_backup_list
+                exit 0
+                ;;
+        esac
         ;;
     *)
         BACKUP_MODE="single"
         TARGET_DB=$1
-        
-        # 데이터베이스 존재 확인
-        DB_EXISTS=$(docker exec ${CONTAINER_NAME} mariadb -uroot -p"${ROOT_PASSWORD}" -e "SHOW DATABASES LIKE '${TARGET_DB}';" -s 2>/dev/null)
-        if [ -z "$DB_EXISTS" ]; then
-            echo -e "${RED}오류: 데이터베이스 '${TARGET_DB}'가 존재하지 않습니다.${NC}"
-            exit 1
-        fi
         ;;
 esac
+
+# 데이터베이스 존재 확인
+if [ "$BACKUP_MODE" = "single" ] && [ "$TARGET_DB" != "$DATABASE" ]; then
+    print_info "데이터베이스 존재 여부 확인 중: $TARGET_DB"
+    DB_EXISTS=$(docker exec ${CONTAINER_NAME} mariadb -uroot -p"${ROOT_PASSWORD}" -e "SHOW DATABASES LIKE '${TARGET_DB}';" -s 2>/dev/null)
+    
+    if [ -z "$DB_EXISTS" ]; then
+        print_error "데이터베이스 '${TARGET_DB}'가 존재하지 않습니다."
+        print_info "사용 가능한 데이터베이스를 확인하려면 다음 명령을 실행하세요:"
+        print_info "  ./scripts/cli.sh sql root"
+        print_info "  MariaDB> SHOW DATABASES;"
+        exit 1
+    fi
+fi
 
 # 타임스탬프 생성
 TIMESTAMP=$(date +%Y%m%d_%H%M%S)
@@ -112,16 +124,16 @@ TIMESTAMP=$(date +%Y%m%d_%H%M%S)
 BACKUP_PATH="${BACKUP_DIR}/${TIMESTAMP}_${TARGET_DB}"
 mkdir -p "$BACKUP_PATH"
 
-echo -e "${BLUE}백업 시작: ${TARGET_DB}${NC}"
-echo "백업 위치: $BACKUP_PATH"
-echo ""
+print_section "백업 실행"
+print_info "대상: ${TARGET_DB}"
+print_info "백업 위치: $BACKUP_PATH"
 
 # MariaDB 버전 확인
 MARIADB_VERSION=$(docker exec ${CONTAINER_NAME} mariadb -uroot -p"${ROOT_PASSWORD}" -e "SELECT VERSION();" -s 2>/dev/null | tail -1)
 
 # 백업 실행
 if [ "$BACKUP_MODE" = "all" ]; then
-    echo -e "${YELLOW}모든 데이터베이스 백업 중...${NC}"
+    print_info "모든 데이터베이스 백업 중..."
     
     # 전체 DB 크기 확인 (에러 처리 포함)
     DB_SIZE=$(docker exec ${CONTAINER_NAME} bash -c "mariadb -uroot -p'${ROOT_PASSWORD}' -e \"SELECT COALESCE(ROUND(SUM(data_length + index_length) / 1024 / 1024, 2), 0) FROM information_schema.tables;\" -s 2>/dev/null" | tail -1)
@@ -129,7 +141,7 @@ if [ "$BACKUP_MODE" = "all" ]; then
     if [[ ! "$DB_SIZE" =~ ^[0-9]+\.?[0-9]*$ ]]; then
         DB_SIZE=100  # 숫자가 아닌 경우 기본값
     fi
-    echo "데이터베이스 크기: 약 ${DB_SIZE}MB (압축 전)"
+    print_info "데이터베이스 크기: 약 ${DB_SIZE}MB (압축 전)"
     
     # 모든 데이터베이스 백업 (진행률 표시)
     docker exec ${CONTAINER_NAME} bash -c "
@@ -148,7 +160,7 @@ if [ "$BACKUP_MODE" = "all" ]; then
             gzip
     " > "$BACKUP_PATH/backup.sql.gz"
 else
-    echo -e "${YELLOW}데이터베이스 백업 중: ${TARGET_DB}${NC}"
+    print_info "데이터베이스 백업 중: ${TARGET_DB}"
     
     # 특정 DB 크기 확인 (에러 처리 포함)
     DB_SIZE=$(docker exec ${CONTAINER_NAME} bash -c "mariadb -uroot -p'${ROOT_PASSWORD}' -e \"SELECT COALESCE(ROUND(SUM(data_length + index_length) / 1024 / 1024, 2), 0) FROM information_schema.tables WHERE table_schema = '${TARGET_DB}';\" -s 2>/dev/null" | tail -1)
@@ -156,7 +168,7 @@ else
     if [[ ! "$DB_SIZE" =~ ^[0-9]+\.?[0-9]*$ ]]; then
         DB_SIZE=50  # 숫자가 아닌 경우 기본값
     fi
-    echo "데이터베이스 크기: 약 ${DB_SIZE}MB (압축 전)"
+    print_info "데이터베이스 크기: 약 ${DB_SIZE}MB (압축 전)"
     
     # 특정 데이터베이스 백업 (진행률 표시)
     docker exec ${CONTAINER_NAME} bash -c "
@@ -197,21 +209,25 @@ if [ $? -eq 0 ] && [ -f "$BACKUP_PATH/backup.sql.gz" ]; then
 }
 EOF
     
-    echo ""
-    echo -e "${GREEN}✓ 백업이 완료되었습니다!${NC}"
-    echo "백업 크기: $BACKUP_SIZE"
+    print_success "백업이 완료되었습니다!"
+    print_info "백업 크기: $BACKUP_SIZE"
     
-    # 오래된 백업 정리 (30일 이상)
-    echo ""
-    echo "오래된 백업 정리 중..."
-    find "${BACKUP_DIR}" -type d -mtime +30 -exec rm -rf {} + 2>/dev/null || true
+    # 백업 개수 제한 (최대 7개 유지)
+    print_info "백업 정리 중 (최대 7개 유지)..."
+    BACKUP_COUNT=$(ls -1d "${BACKUP_DIR}"/*/ 2>/dev/null | wc -l)
+    if [ "$BACKUP_COUNT" -gt 7 ]; then
+        DELETE_COUNT=$((BACKUP_COUNT - 7))
+        print_info "오래된 백업 ${DELETE_COUNT}개를 삭제합니다..."
+        ls -1dt "${BACKUP_DIR}"/*/ | tail -n "$DELETE_COUNT" | xargs rm -rf
+    fi
     
-    echo ""
-    echo -e "${BLUE}백업 위치: $BACKUP_PATH${NC}"
+    print_section "백업 완료"
+    print_info "백업 위치: $BACKUP_PATH"
 else
-    echo ""
-    echo -e "${RED}✗ 백업 실패${NC}"
+    print_error "백업 실패"
+    
     # 실패한 디렉토리 정리
+    print_warning "실패한 백업 디렉토리를 정리합니다."
     rm -rf "$BACKUP_PATH"
     exit 1
 fi

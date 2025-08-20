@@ -3,60 +3,64 @@
 # MariaDB 사용자 생성 스크립트
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SERVICE_DIR="$(dirname "$SCRIPT_DIR")"
+PROJECT_ROOT="$(dirname "$(dirname "$SCRIPT_DIR")")"
 
-# .env 파일 로드
-if [ -f "$SERVICE_DIR/.env" ]; then
-    set -a
-    source "$SERVICE_DIR/.env"
-    set +a
-else
-    echo "오류: .env 파일을 찾을 수 없습니다."
-    exit 1
-fi
+# 공통 함수 라이브러리 로드
+source "$PROJECT_ROOT/scripts/common.sh"
 
-# 사용법 표시
-if [ $# -lt 3 ]; then
-    echo "사용법: $0 <사용자명> <비밀번호> <데이터베이스명>"
-    echo "예: $0 testuser test123! testdb"
-    echo "예: $0 bot 1234 bot"
+# 스크립트 초기화
+init_script "MariaDB 사용자 생성" "$SERVICE_DIR"
+
+# 사용자 정보 수집
+if [ $# -eq 0 ]; then
+    # 파라미터가 없으면 대화형 모드
+    collect_user_info "mariadb" "" "" ""
+    NEW_USER="$USER_INPUT_USERNAME"
+    NEW_PASSWORD="$USER_INPUT_PASSWORD"
+    NEW_DATABASE="$USER_INPUT_DATABASE"
+elif [ $# -lt 3 ]; then
+    # 파라미터가 부족하면 사용법 표시 후 대화형 모드
+    print_warning "일부 파라미터가 누락되었습니다."
     echo ""
-    echo "참고: 자동으로 localhost와 % (모든 호스트) 접속을 허용합니다."
-    exit 1
+    echo -e "${BLUE}사용법:${NC} $0 <사용자명> <비밀번호> <데이터베이스명>"
+    echo -e "${BLUE}예:${NC} $0 testuser test123! testdb"
+    echo ""
+    echo "누락된 정보를 입력해주세요:"
+    
+    collect_user_info "mariadb" "${1:-}" "${2:-}" "${3:-}"
+    NEW_USER="$USER_INPUT_USERNAME"
+    NEW_PASSWORD="$USER_INPUT_PASSWORD"
+    NEW_DATABASE="$USER_INPUT_DATABASE"
+else
+    # 모든 파라미터가 있으면 기존 방식 유지
+    NEW_USER=$1
+    NEW_PASSWORD=$2
+    NEW_DATABASE=$3
 fi
-
-NEW_USER=$1
-NEW_PASSWORD=$2
-NEW_DATABASE=$3
 
 # 컨테이너 실행 확인
-if ! docker ps --format '{{.Names}}' | grep -q "^${CONTAINER_NAME}$"; then
-    echo "오류: ${CONTAINER_NAME} 컨테이너가 실행 중이지 않습니다."
-    echo "먼저 서비스를 시작하세요: ./scripts/start.sh"
-    exit 1
-fi
+check_container "$CONTAINER_NAME"
 
 # MariaDB 준비 상태 확인
-echo "MariaDB 서비스 준비 상태 확인 중..."
+print_info "MariaDB 서비스 준비 상태 확인 중..."
 for i in {1..30}; do
     if docker exec ${CONTAINER_NAME} mariadb -uroot -p"${ROOT_PASSWORD}" -e "SELECT 1" &>/dev/null; then
-        echo " ✓ MariaDB가 준비되었습니다!"
+        print_success "MariaDB가 준비되었습니다!"
         break
     fi
     if [ $i -eq 30 ]; then
-        echo " ✗ MariaDB 서비스가 시작되지 않았습니다."
-        echo "컨테이너 로그를 확인하세요: docker logs ${CONTAINER_NAME}"
-        exit 1
+        print_error "MariaDB 서비스가 시작되지 않았습니다.\n   컨테이너 로그를 확인하세요: docker logs ${CONTAINER_NAME}"
     fi
-    echo -n "."
+    printf "."
     sleep 1
 done
 echo ""
 
-echo "새 사용자 생성 중..."
-echo "사용자: $NEW_USER"
-echo "비밀번호: $NEW_PASSWORD"
-echo "데이터베이스: $NEW_DATABASE"
-echo "접속 허용: localhost 및 % (모든 호스트)"
+print_section "새 사용자 생성"
+print_info "사용자: $NEW_USER"
+print_info "비밀번호: ****"
+print_info "데이터베이스: $NEW_DATABASE"
+print_info "접속 허용: localhost 및 % (모든 호스트)"
 
 # SQL 명령 실행
 docker exec -i ${CONTAINER_NAME} bash -c "mariadb -uroot -p'${ROOT_PASSWORD}' << EOF
@@ -97,28 +101,29 @@ EOF
 "
 
 if [ $? -eq 0 ]; then
-    echo ""
-    echo "연결을 테스트합니다..."
+    print_info "연결을 테스트합니다..."
     
     # 컨테이너 내부에서 연결 테스트
     if docker exec -i ${CONTAINER_NAME} mariadb -u${NEW_USER} -p"${NEW_PASSWORD}" ${NEW_DATABASE} -e "SELECT USER(), DATABASE();" 2>/dev/null | grep -q ${NEW_USER}; then
-        echo "✓ 연결 성공!"
-        echo ""
-        echo "접속 테스트:"
-        echo "  컨테이너 내부: docker exec -it ${CONTAINER_NAME} mariadb -u$NEW_USER -p$NEW_PASSWORD $NEW_DATABASE"
-        echo "  호스트에서: mariadb -h127.0.0.1 -P${PORT} -u$NEW_USER -p$NEW_PASSWORD $NEW_DATABASE"
-        echo ""
-        echo "또는 CLI 도구 사용:"
-        echo "  ./scripts/cli.sh sql $NEW_USER $NEW_DATABASE"
+        print_success "연결 성공!"
+        
+        CONNECTION_INFO="호스트: localhost
+포트: ${PORT}
+사용자: ${NEW_USER}
+비밀번호: ${NEW_PASSWORD}
+데이터베이스: ${NEW_DATABASE}
+
+접속 방법:
+1. 컨테이너 내부: docker exec -it ${CONTAINER_NAME} mariadb -u${NEW_USER} -p${NEW_PASSWORD} ${NEW_DATABASE}
+2. 호스트에서: mariadb -h127.0.0.1 -P${PORT} -u${NEW_USER} -p${NEW_PASSWORD} ${NEW_DATABASE}
+3. CLI 도구: ./scripts/cli.sh sql ${NEW_USER} ${NEW_DATABASE}"
+
+        print_completion "MariaDB" "사용자 생성" "$CONNECTION_INFO"
     else
-        echo "✗ 연결 테스트 실패."
-        echo ""
-        echo "사용자가 생성되었지만 연결에 문제가 있을 수 있습니다."
-        echo "권한을 확인해보세요:"
-        echo "  docker exec -it ${CONTAINER_NAME} mariadb -uroot -p\"${ROOT_PASSWORD}\" -e \"SHOW GRANTS FOR '$NEW_USER'@'%';\""
+        print_warning "연결 테스트 실패"
+        print_info "사용자가 생성되었지만 연결에 문제가 있을 수 있습니다."
+        print_info "권한 확인: docker exec -it ${CONTAINER_NAME} mariadb -uroot -p\"${ROOT_PASSWORD}\" -e \"SHOW GRANTS FOR '$NEW_USER'@'%';\""
     fi
 else
-    echo ""
-    echo "✗ 사용자 생성 중 오류가 발생했습니다."
-    exit 1
+    print_error "사용자 생성 중 오류가 발생했습니다."
 fi

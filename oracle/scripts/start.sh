@@ -3,13 +3,19 @@
 # Oracle 서비스 시작 스크립트
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SERVICE_DIR="$(dirname "$SCRIPT_DIR")"
+PROJECT_ROOT="$(dirname "$(dirname "$SCRIPT_DIR")")"
 
-# 색상 정의
-RED='\033[0;31m'
-GREEN='\033[0;32m'
-YELLOW='\033[1;33m'
-BLUE='\033[0;34m'
-NC='\033[0m' # No Color
+# 공통 함수 라이브러리 로드
+if [ -f "$PROJECT_ROOT/scripts/common.sh" ]; then
+    source "$PROJECT_ROOT/scripts/common.sh"
+else
+    # 색상 정의 (fallback)
+    RED='\033[0;31m'
+    GREEN='\033[0;32m'
+    YELLOW='\033[1;33m'
+    BLUE='\033[0;34m'
+    NC='\033[0m' # No Color
+fi
 
 # .env 파일 로드
 if [ -f "$SERVICE_DIR/.env" ]; then
@@ -54,6 +60,47 @@ if docker ps -a --format '{{.Names}}' | grep -q "^${CONTAINER_NAME}$"; then
 else
     # 새로운 컨테이너 시작
     echo -e "${BLUE}새로운 Oracle 컨테이너를 생성합니다...${NC}"
+    
+    # Named Volume 확인 및 삭제 옵션
+    if docker volume ls --format '{{.Name}}' | grep -q "^oracle_data$"; then
+        echo ""
+        echo -e "${YELLOW}⚠️  기존 Oracle 데이터 볼륨이 존재합니다.${NC}"
+        echo -e "${YELLOW}이 볼륨을 삭제하고 새로 시작하시겠습니까?${NC}"
+        echo -e "${RED}경고: 볼륨을 삭제하면 모든 기존 데이터가 영구적으로 삭제됩니다!${NC}"
+        echo ""
+        
+        if command -v confirm >/dev/null 2>&1; then
+            # 공통 함수 사용
+            if confirm "Oracle 데이터 볼륨을 삭제하시겠습니까?" "N"; then
+                echo -e "${RED}Oracle 데이터 볼륨을 삭제합니다...${NC}"
+                if docker volume rm oracle_data 2>/dev/null; then
+                    echo -e "${GREEN}✓ 볼륨이 삭제되었습니다. 새로 설치합니다.${NC}"
+                else
+                    echo -e "${RED}✗ 볼륨 삭제 실패${NC}"
+                    exit 1
+                fi
+            else
+                echo -e "${BLUE}기존 볼륨을 유지합니다.${NC}"
+            fi
+        else
+            # Fallback: 직접 구현
+            read -p "볼륨 삭제 (y/N): " -n 1 -r
+            echo
+            if [[ $REPLY =~ ^[Yy]$ ]]; then
+                echo -e "${RED}Oracle 데이터 볼륨을 삭제합니다...${NC}"
+                if docker volume rm oracle_data 2>/dev/null; then
+                    echo -e "${GREEN}✓ 볼륨이 삭제되었습니다. 새로 설치합니다.${NC}"
+                else
+                    echo -e "${RED}✗ 볼륨 삭제 실패${NC}"
+                    exit 1
+                fi
+            else
+                echo -e "${BLUE}기존 볼륨을 유지합니다.${NC}"
+            fi
+        fi
+        echo ""
+    fi
+    
     echo -e "${YELLOW}주의: Oracle Database 초기 설정에 10-15분 정도 소요됩니다.${NC}"
     cd "$SERVICE_DIR"
     docker-compose up -d

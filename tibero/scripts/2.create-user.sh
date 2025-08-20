@@ -1,40 +1,38 @@
 #!/bin/bash
 
-echo -e "\033[0;34m=================================================="
-echo " Tibero 사용자 생성 스크립트"
-echo "=================================================="
-echo -e "\033[0m"
-
-# 스크립트 디렉토리 확인
+# Tibero 사용자 생성 스크립트
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SERVICE_DIR="$(dirname "$SCRIPT_DIR")"
+PROJECT_ROOT="$(dirname "$(dirname "$SCRIPT_DIR")")"
 
-# .env 파일 로드
-if [ -f "$SERVICE_DIR/.env" ]; then
-    set -a
-    source "$SERVICE_DIR/.env"
-    set +a
-else
-    echo -e "\033[0;31m오류: .env 파일을 찾을 수 없습니다.\033[0m"
-    exit 1
-fi
+# 공통 함수 라이브러리 로드
+source "$PROJECT_ROOT/scripts/common.sh"
+
+# 스크립트 초기화
+init_script "Tibero 사용자 생성" "$SERVICE_DIR"
 
 # 컨테이너 실행 확인
-if ! docker ps --format '{{.Names}}' | grep -q "^${CONTAINER_NAME}$"; then
-    echo -e "\033[0;31m오류: ${CONTAINER_NAME} 컨테이너가 실행 중이지 않습니다!\033[0m"
-    echo "먼저 컨테이너를 시작하세요:"
-    echo "  ./scripts/start.sh"
-    exit 1
+check_container "$CONTAINER_NAME"
+
+# 사용자 정보 수집
+if [ $# -eq 0 ]; then
+    # 파라미터가 없으면 대화형 모드
+    collect_user_info "tibero" "${USER:-devuser}" "${PASSWORD:-dev123!}"
+    USERNAME="$USER_INPUT_USERNAME"
+    PASSWORD="$USER_INPUT_PASSWORD"
+elif [ $# -eq 1 ]; then
+    # 사용자명만 있으면 비밀번호는 대화형으로
+    USERNAME="$1"
+    read_input "비밀번호" "${PASSWORD:-dev123!}" PASSWORD "true"
+else
+    # 기존 방식 유지
+    USERNAME="${1:-${USER:-devuser}}"
+    PASSWORD="${2:-${PASSWORD:-dev123!}}"
 fi
 
-# 명령줄에서 사용자명과 비밀번호를 가져오거나 .env의 기본값 사용
-USERNAME=${1:-${USER:-devuser}}
-PASSWORD=${2:-${PASSWORD:-dev123!}}
-
-echo "사용자를 생성합니다..."
-echo "  사용자명: ${USERNAME}"
-echo "  비밀번호: ****"
-echo ""
+print_section "사용자 생성"
+print_info "사용자명: ${USERNAME}"
+print_info "비밀번호: ****"
 
 # Tibero에서 사용자 생성
 docker exec -it -u root ${CONTAINER_NAME} su - tibero -c "tbsql sys/tibero << EOF
@@ -72,19 +70,23 @@ EOF
 "
 
 # 연결 테스트
-echo ""
-echo "연결을 테스트합니다..."
+print_info "연결을 테스트합니다..."
 if docker exec -it -u root ${CONTAINER_NAME} su - tibero -c "echo 'SELECT USER FROM DUAL;' | tbsql -s ${USERNAME}/${PASSWORD}" 2>/dev/null | grep -qi ${USERNAME}; then
-    echo -e "\033[0;32m✓ 연결 성공!\033[0m"
-    echo ""
-    echo "다음 명령어로 연결할 수 있습니다:"
-    echo "  docker exec -it -u root ${CONTAINER_NAME} su - tibero -c \"tbsql ${USERNAME}/${PASSWORD}\""
-    echo ""
-    echo "또는 컨테이너 외부에서:"
-    echo "  tbsql ${USERNAME}/${PASSWORD}@localhost:${PORT:-18629}"
+    print_success "연결 성공!"
+    
+    CONNECTION_INFO="호스트: localhost
+포트: ${PORT:-18629}
+사용자: ${USERNAME}
+비밀번호: ${PASSWORD}
+
+접속 방법:
+1. 컨테이너 내부: docker exec -it -u root ${CONTAINER_NAME} su - tibero -c \"tbsql ${USERNAME}/${PASSWORD}\"
+2. 호스트에서: tbsql ${USERNAME}/${PASSWORD}@localhost:${PORT:-18629}
+3. CLI 도구: ./scripts/cli.sh sql ${USERNAME} ${PASSWORD}"
+
+    print_completion "Tibero" "사용자 생성" "$CONNECTION_INFO"
 else
-    echo -e "\033[0;31m✗ 연결 테스트 실패.\033[0m"
-    echo ""
-    echo "데이터베이스에 사용자가 존재하는지 확인하는 중..."
+    print_warning "연결 테스트 실패"
+    print_info "데이터베이스에 사용자가 존재하는지 확인하는 중..."
     docker exec -it -u root ${CONTAINER_NAME} su - tibero -c "echo \"SELECT USERNAME, ACCOUNT_STATUS FROM DBA_USERS WHERE USERNAME = UPPER('${USERNAME}');\" | tbsql -s sys/tibero" 2>&1
 fi
