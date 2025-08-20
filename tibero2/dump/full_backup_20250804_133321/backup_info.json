@@ -1,0 +1,79 @@
+{
+  "backup_date": "2025-08-04T13:39:39+09:00",
+  "backup_type": "multi_schema",
+  "schemas_count": 10,
+  "success_count": 10,
+  "fail_count": 0,
+  "schemas": [
+    {
+      "name": "ARKO2017_BAK",
+      "status": "SUCCESS",
+      "size": "400M",
+      "time_seconds": "21"
+    }
+,
+    {
+      "name": "ARKO2020",
+      "status": "SUCCESS",
+      "size": "7.4G",
+      "time_seconds": "230"
+    }
+,
+    {
+      "name": "ARKOBANG2017_BAK",
+      "status": "SUCCESS",
+      "size": "222M",
+      "time_seconds": "15"
+    }
+,
+    {
+      "name": "ARKOBANG2020",
+      "status": "SUCCESS",
+      "size": "679M",
+      "time_seconds": "20"
+    }
+,
+    {
+      "name": "ARKO_DM",
+      "status": "SUCCESS",
+      "size": "11M",
+      "time_seconds": "3"
+    }
+,
+    {
+      "name": "ASQUARE",
+      "status": "SUCCESS",
+      "size": "547M",
+      "time_seconds": "20"
+    }
+,
+    {
+      "name": "CMS_ARKO",
+      "status": "SUCCESS",
+      "size": "10M",
+      "time_seconds": "4"
+    }
+,
+    {
+      "name": "CMS_ARKO_BAK",
+      "status": "SUCCESS",
+      "size": "10M",
+      "time_seconds": "5"
+    }
+,
+    {
+      "name": "ITCS",
+      "status": "SUCCESS",
+      "size": "1.9G",
+      "time_seconds": "57"
+    }
+,
+    {
+      "name": "OPENAPI",
+      "status": "SUCCESS",
+      "size": "8.2M",
+      "time_seconds": "3"
+    }
+
+  ]
+}

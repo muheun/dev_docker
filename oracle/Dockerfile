@@ -37,12 +37,7 @@ RUN echo '' >> /root/.bashrc && \
     echo '# Oracle 환경변수' >> /root/.bashrc && \
     echo 'source /etc/profile.d/oracle.sh' >> /root/.bashrc
 
-# Oracle 데이터 사전 초기화 (빌드 시점에 데이터 생성)
-RUN /usr/sbin/startup.sh && \
-    sleep 60 && \
-    mkdir -p /u01/app/oracle/oradata_backup && \
-    cp -R /u01/app/oracle/oradata/* /u01/app/oracle/oradata_backup/ && \
-    su - oracle -c "sqlplus / as sysdba <<< 'shutdown immediate;'" || true
+# Named Volume을 사용하므로 빌드 시점 백업 불필요
 
 # startup-wrapper.sh 추가 (데이터 디렉토리 권한 자동 수정)
 COPY scripts/startup-wrapper.sh /usr/local/bin/startup-wrapper.sh

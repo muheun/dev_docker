@@ -29,6 +29,18 @@ if ! docker network ls | grep -q "${NETWORK_NAME}"; then
     docker network create ${NETWORK_NAME}
 fi
 
+# 이미지 존재 확인
+if ! docker images --format '{{.Repository}}:{{.Tag}}' | grep -q "dev-oracle1-custom:latest"; then
+    echo -e "${YELLOW}dev-oracle1-custom 이미지를 찾을 수 없습니다. 이미지를 빌드합니다...${NC}"
+    echo -e "${BLUE}이미지 빌드는 5-10분 정도 소요됩니다...${NC}"
+    cd "$SERVICE_DIR"
+    if ! docker build -t dev-oracle1-custom .; then
+        echo -e "${RED}✗ 이미지 빌드 실패${NC}"
+        exit 1
+    fi
+    echo -e "${GREEN}✓ 이미지 빌드 완료${NC}"
+fi
+
 # 컨테이너가 이미 실행 중인지 확인
 if docker ps --format '{{.Names}}' | grep -q "^${CONTAINER_NAME}$"; then
     echo -e "${YELLOW}${CONTAINER_NAME}가 이미 실행 중입니다.${NC}"

@@ -1,5 +1,6 @@
 services:
   oracle:
+    build: .
     image: dev-oracle1-custom
     container_name: ${CONTAINER_NAME}
     ports:
@@ -7,16 +8,20 @@ services:
     environment:
       TZ: ${TIMEZONE:-Asia/Seoul}
     volumes:
-      # 데이터 영속성을 위한 볼륨 매핑 (startup-wrapper.sh에서 자동 처리)
-      - ./data:/u01/app/oracle/oradata
+      # Named Volume 사용 (Docker가 관리)
+      - oracle_data:/u01/app/oracle/oradata
       - ./dump:/dump
-    # 데이터베이스 연결 상태 확인 (환경변수가 이미 설정됨)
+    # 데이터베이스 연결 상태 확인
     healthcheck:
       test: ["CMD", "bash", "-l", "-c", "echo 'SELECT 1 FROM DUAL;' | sqlplus -s system/oracle@localhost:1521/XE"]
       interval: 30s
       timeout: 10s
       retries: 5
       start_period: 2m
+
+# Named Volume 정의
+volumes:
+  oracle_data:
 
 networks:
   default:
