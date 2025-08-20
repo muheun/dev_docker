@@ -3,7 +3,7 @@
 # Oracle CLI 헬퍼 스크립트
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SERVICE_DIR="$(dirname "$SCRIPT_DIR")"
-PROJECT_ROOT="$(dirname "$(dirname "$SCRIPT_DIR)")"
+PROJECT_ROOT="$(dirname "$(dirname "$SCRIPT_DIR")")"
 
 # 공통 함수 라이브러리 로드
 source "$PROJECT_ROOT/scripts/common.sh"

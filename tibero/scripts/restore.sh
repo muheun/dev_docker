@@ -3,13 +3,20 @@
 # Tibero 복원 스크립트
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SERVICE_DIR="$(dirname "$SCRIPT_DIR")"
-PROJECT_ROOT="$(dirname "$(dirname "$SCRIPT_DIR)")"
+PROJECT_ROOT="$(dirname "$(dirname "$SCRIPT_DIR")")"
 
 # 공통 함수 라이브러리 로드
 source "$PROJECT_ROOT/scripts/common.sh"
 
 # 스크립트 초기화
 init_script "Tibero 복원" "$SERVICE_DIR"
+
+# BACKUP_DIR을 절대 경로로 변환
+if [[ "$BACKUP_DIR" == ./* ]]; then
+    BACKUP_DIR="${SERVICE_DIR}/${BACKUP_DIR#./}"
+elif [[ "$BACKUP_DIR" != /* ]]; then
+    BACKUP_DIR="${SERVICE_DIR}/$BACKUP_DIR"
+fi
 
 # 컨테이너 실행 확인
 check_container "$CONTAINER_NAME"
@@ -67,10 +74,11 @@ case "$1" in
         # 대화형 모드
         print_info "대화형 복원 모드를 시작합니다."
         
-        BACKUP_SOURCE=$(select_backup "$BACKUP_DIR" "Tibero")
+        select_backup "$BACKUP_DIR" "Tibero" "backup.dat"
         if [ $? -ne 0 ]; then
             exit 0
         fi
+        BACKUP_SOURCE="$SELECTED_BACKUP"
         
         # 복원 모드 선택
         print_section "복원 모드 선택"
@@ -121,7 +129,8 @@ if [ -d "$BACKUP_SOURCE" ] || [ -d "${BACKUP_DIR}/$(basename "$BACKUP_SOURCE")" 
         exit 1
     fi
     
-    print_info "백업에서 복원: $(basename "$BACKUP_PATH")"
+    BACKUP_NAME=$(basename "$BACKUP_PATH")
+    print_info "백업에서 복원: $BACKUP_NAME"
 else
     print_error "백업을 찾을 수 없습니다: $BACKUP_SOURCE"
     print_info ""
@@ -245,8 +254,8 @@ case "$RESTORE_MODE" in
         
         docker exec -u root ${CONTAINER_NAME} su - tibero -c "
             tbimport username=${TO_USER} password=${TO_PASSWORD} sid=${SID} \
-            file=/opt/tibero/dump/$(basename "$BACKUP_PATH")/backup.dat \
-            log=/opt/tibero/dump/$(basename "$BACKUP_PATH")/${LOG_FILE} \
+            file=/opt/tibero/dump/$BACKUP_NAME/backup.dat \
+            log=/opt/tibero/dump/$BACKUP_NAME/${LOG_FILE} \
             fromuser=${FROM_USER} touser=${TO_USER} \
             ignore=y
         "
@@ -258,8 +267,8 @@ case "$RESTORE_MODE" in
         
         docker exec -u root ${CONTAINER_NAME} su - tibero -c "
             tbimport username=${RESTORE_USER} password=${RESTORE_PASSWORD} sid=${SID} \
-            file=/opt/tibero/dump/$(basename "$BACKUP_PATH")/backup.dat \
-            log=/opt/tibero/dump/$(basename "$BACKUP_PATH")/${LOG_FILE} \
+            file=/opt/tibero/dump/$BACKUP_NAME/backup.dat \
+            log=/opt/tibero/dump/$BACKUP_NAME/${LOG_FILE} \
             USER=${RESTORE_USER} \
             ignore=y
         "
@@ -308,3 +317,4 @@ else
     
     exit 1
 fi
+

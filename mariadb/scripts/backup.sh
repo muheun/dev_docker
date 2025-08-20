@@ -3,7 +3,7 @@
 # MariaDB 백업 스크립트
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SERVICE_DIR="$(dirname "$SCRIPT_DIR")"
-PROJECT_ROOT="$(dirname "$(dirname "$SCRIPT_DIR)")"
+PROJECT_ROOT="$(dirname "$(dirname "$SCRIPT_DIR")")"
 
 # 공통 함수 라이브러리 로드
 source "$PROJECT_ROOT/scripts/common.sh"
@@ -77,10 +77,11 @@ case "$1" in
         # 대화형 모드
         print_info "대화형 백업 모드를 시작합니다."
         
-        backup_choice=$(select_backup_type "mariadb" "$DATABASE")
-        if [ $? -ne 0 ]; then
+        select_backup_type "mariadb" "$DATABASE"
+        if [ $? -eq 255 ]; then
             exit 0
         fi
+        backup_choice=$SELECTED_BACKUP_TYPE
         
         case "$backup_choice" in
             0)  # 기본 데이터베이스 백업

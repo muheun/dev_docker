@@ -3,13 +3,20 @@
 # Oracle 복원 스크립트
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SERVICE_DIR="$(dirname "$SCRIPT_DIR")"
-PROJECT_ROOT="$(dirname "$(dirname "$SCRIPT_DIR)")"
+PROJECT_ROOT="$(dirname "$(dirname "$SCRIPT_DIR")")"
 
 # 공통 함수 라이브러리 로드
 source "$PROJECT_ROOT/scripts/common.sh"
 
 # 스크립트 초기화
 init_script "Oracle 복원" "$SERVICE_DIR"
+
+# BACKUP_DIR을 절대 경로로 변환
+if [[ "$BACKUP_DIR" == ./* ]]; then
+    BACKUP_DIR="${SERVICE_DIR}/${BACKUP_DIR#./}"
+elif [[ "$BACKUP_DIR" != /* ]]; then
+    BACKUP_DIR="${SERVICE_DIR}/$BACKUP_DIR"
+fi
 
 # 컨테이너 실행 확인
 check_container "$CONTAINER_NAME"
@@ -61,10 +68,11 @@ case "$1" in
         # 대화형 모드
         print_info "대화형 복원 모드를 시작합니다."
         
-        BACKUP_SOURCE=$(select_backup "$BACKUP_DIR" "Oracle")
+        select_backup "$BACKUP_DIR" "Oracle" "backup.dmp"
         if [ $? -ne 0 ]; then
             exit 0
         fi
+        BACKUP_SOURCE="$SELECTED_BACKUP"
         ;;
     *)
         BACKUP_SOURCE=$1
@@ -95,7 +103,8 @@ elif [ -d "$BACKUP_SOURCE" ] || [ -d "${BACKUP_DIR}/$(basename "$BACKUP_SOURCE")
         exit 1
     fi
     
-    print_info "백업에서 복원: $(basename "$BACKUP_PATH")"
+    BACKUP_NAME=$(basename "$BACKUP_PATH")
+    print_info "백업에서 복원: $BACKUP_NAME"
 else
     print_error "백업을 찾을 수 없습니다: $BACKUP_SOURCE"
     print_info ""
@@ -135,7 +144,7 @@ if [ "$EXTERNAL_FILE" = true ]; then
     CONTAINER_BACKUP_FILE="${RESTORE_DIR}/backup.dmp"
 else
     # 내부 백업인 경우 경로 확인
-    CONTAINER_BACKUP_FILE="/dump/$(basename "$BACKUP_PATH")/backup.dmp"
+    CONTAINER_BACKUP_FILE="/dump/$BACKUP_NAME/backup.dmp"
 fi
 
 # 복원 옵션 결정
@@ -231,7 +240,7 @@ print_section "복원 실행"
 if [ "$EXTERNAL_FILE" = true ]; then
     LOG_FILE="${RESTORE_DIR}/restore_${TIMESTAMP}.log"
 else
-    LOG_FILE="/dump/$(basename "$BACKUP_PATH")/restore_${TIMESTAMP}.log"
+    LOG_FILE="/dump/$BACKUP_NAME/restore_${TIMESTAMP}.log"
 fi
 
 # imp 실행 (Oracle 11g)
@@ -304,3 +313,4 @@ else
     
     exit 1
 fi
+

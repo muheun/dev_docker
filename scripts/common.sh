@@ -18,6 +18,10 @@ readonly ERROR_ICON="✗"
 readonly WARNING_ICON="⚠"
 readonly INFO_ICON="ℹ"
 
+# 전역 변수
+SELECTED_BACKUP=""
+SELECTED_BACKUP_TYPE=""
+
 # 사용자 입력 받기 함수 (기본값 지원)
 # 사용법: read_input "프롬프트" "기본값" "변수명" [password]
 read_input() {
@@ -412,7 +416,7 @@ select_menu_with_cancel() {
         # 취소 선택
         if [ "$choice" = "0" ] || [ "$choice" = "q" ] || [ "$choice" = "quit" ]; then
             echo "작업이 취소되었습니다."
-            return 1
+            return 255
         fi
         
         # 유효한 선택인지 확인
@@ -429,6 +433,7 @@ select_menu_with_cancel() {
 select_backup() {
     local backup_dir="$1"
     local service_name="${2:-Database}"
+    local backup_filename="${3:-backup.sql.gz}"
     
     if [ ! -d "$backup_dir" ]; then
         print_error "백업 디렉토리가 존재하지 않습니다: $backup_dir"
@@ -440,15 +445,26 @@ select_backup() {
     
     # 백업 목록 수집
     for dir in "$backup_dir"/*/; do
-        if [ -d "$dir" ] && [ -f "${dir}backup_info.json" ] && [ -f "${dir}backup.dmp" ]; then
+        if [ -d "$dir" ] && [ -f "${dir}backup_info.json" ] && [ -f "${dir}${backup_filename}" ]; then
             local dirname=$(basename "$dir")
-            local file_size=$(ls -lh "${dir}backup.dmp" | awk '{print $5}')
-            local schema=$(grep '"schema"' "${dir}backup_info.json" | cut -d'"' -f4 2>/dev/null || echo "Unknown")
+            local file_size=$(ls -lh "${dir}${backup_filename}" | awk '{print $5}')
+            
+            # 정보 추출 (database 또는 schema 필드 자동 감지)
+            local db_info=""
+            db_info=$(grep '"database"' "${dir}backup_info.json" | cut -d'"' -f4 2>/dev/null)
+            if [ -z "$db_info" ]; then
+                db_info=$(grep '"schema"' "${dir}backup_info.json" | cut -d'"' -f4 2>/dev/null)
+            fi
+            if [ -z "$db_info" ]; then
+                db_info=$(grep '"username"' "${dir}backup_info.json" | cut -d'"' -f4 2>/dev/null)
+            fi
+            db_info="${db_info:-Unknown}"
+            
             local date=$(grep '"backup_date"' "${dir}backup_info.json" | cut -d'"' -f4 | cut -d'T' -f1 2>/dev/null || echo "Unknown")
             local type=$(grep '"backup_type"' "${dir}backup_info.json" | cut -d'"' -f4 2>/dev/null || echo "schema")
             
             backups+=("$dirname")
-            backup_info+=("[$type] $schema - $date ($file_size)")
+            backup_info+=("[$type] $db_info - $date ($file_size)")
         fi
     done 2>/dev/null
     
@@ -464,29 +480,26 @@ select_backup() {
     done
     menu_options+=("외부 파일에서 복원")
     
-    local selected_index
-    selected_index=$(select_menu_with_cancel "$service_name 백업 선택" "${menu_options[@]}")
+    # 메뉴 표시 및 선택 (서브쉘 없이)
+    select_menu_with_cancel "$service_name 백업 선택" "${menu_options[@]}"
+    local selected_index=$?
     
-    if [ $? -ne 0 ]; then
+    if [ $selected_index -eq 255 ]; then  # 취소
         return 1
     fi
     
     # 외부 파일 선택
     if [ "$selected_index" -eq "${#backups[@]}" ]; then
-        local external_file=""
-        read_input "백업 파일 경로" "" external_file
+        read_input "백업 파일 경로" "" SELECTED_BACKUP
         
-        if [ ! -f "$external_file" ]; then
-            print_error "파일이 존재하지 않습니다: $external_file"
+        if [ ! -f "$SELECTED_BACKUP" ]; then
+            print_error "파일이 존재하지 않습니다: $SELECTED_BACKUP"
             return 1
         fi
-        
-        echo "$external_file"
-        return 0
+    else
+        SELECTED_BACKUP="${backup_dir}/${backups[$selected_index]}"
     fi
     
-    # 백업 디렉토리 반환
-    echo "${backup_dir}/${backups[$selected_index]}"
     return 0
 }
 
@@ -560,6 +573,8 @@ select_backup_type() {
     esac
     
     select_menu_with_cancel "백업 타입 선택" "${options[@]}"
+    SELECTED_BACKUP_TYPE=$?
+    return $SELECTED_BACKUP_TYPE
 }
 
 # 스키마/사용자 목록 조회 (Oracle/Tibero용)

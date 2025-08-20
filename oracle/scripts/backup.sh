@@ -77,10 +77,11 @@ case "$1" in
         # 대화형 모드
         print_info "대화형 백업 모드를 시작합니다."
         
-        backup_choice=$(select_backup_type "oracle" "$APP_USER")
-        if [ $? -ne 0 ]; then
+        select_backup_type "oracle" "$APP_USER"
+        if [ $? -eq 255 ]; then
             exit 0
         fi
+        backup_choice=$SELECTED_BACKUP_TYPE
         
         case "$backup_choice" in
             0)  # 기본 스키마 백업

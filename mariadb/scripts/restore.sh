@@ -3,13 +3,20 @@
 # MariaDB 복원 스크립트
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SERVICE_DIR="$(dirname "$SCRIPT_DIR")"
-PROJECT_ROOT="$(dirname "$(dirname "$SCRIPT_DIR)")"
+PROJECT_ROOT="$(dirname "$(dirname "$SCRIPT_DIR")")"
 
 # 공통 함수 라이브러리 로드
 source "$PROJECT_ROOT/scripts/common.sh"
 
 # 스크립트 초기화
 init_script "MariaDB 복원" "$SERVICE_DIR"
+
+# BACKUP_DIR을 절대 경로로 변환
+if [[ "$BACKUP_DIR" == ./* ]]; then
+    BACKUP_DIR="${SERVICE_DIR}/${BACKUP_DIR#./}"
+elif [[ "$BACKUP_DIR" != /* ]]; then
+    BACKUP_DIR="${SERVICE_DIR}/$BACKUP_DIR"
+fi
 
 # 컨테이너 실행 확인
 check_container "$CONTAINER_NAME"
@@ -62,10 +69,11 @@ case "$1" in
         # 대화형 모드
         print_info "대화형 복원 모드를 시작합니다."
         
-        BACKUP_SOURCE=$(select_backup "$BACKUP_DIR" "MariaDB")
+        select_backup "$BACKUP_DIR" "MariaDB" "backup.sql.gz"
         if [ $? -ne 0 ]; then
             exit 0
         fi
+        BACKUP_SOURCE="$SELECTED_BACKUP"
         ;;
     *)
         BACKUP_SOURCE=$1
@@ -292,5 +300,6 @@ fi
 if [ "$EXTERNAL_FILE" = true ]; then
     restore_external_file "$BACKUP_FILE" "$TARGET_DB"
 else
-    restore_internal_backup "$(basename "$BACKUP_PATH")"
+    BACKUP_NAME=$(basename "$BACKUP_PATH")
+    restore_internal_backup "$BACKUP_NAME"
 fi
