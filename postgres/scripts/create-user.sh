@@ -16,8 +16,8 @@ check_container "$CONTAINER_NAME"
 
 # 사용자 정보 수집
 if [ $# -eq 0 ]; then
-    # 파라미터가 없으면 대화형 모드
-    collect_user_info "postgres" "" "" ""
+    # 파라미터가 없으면 대화형 모드 (.env 기본값 사용)
+    collect_user_info "postgres" "$USER" "$PASSWORD" "$DB"
     NEW_USER="$USER_INPUT_USERNAME"
     NEW_PASSWORD="$USER_INPUT_PASSWORD"
     NEW_DATABASE="$USER_INPUT_DATABASE"
@@ -30,7 +30,7 @@ elif [ $# -lt 3 ]; then
     echo ""
     echo "누락된 정보를 입력해주세요:"
     
-    collect_user_info "postgres" "${1:-}" "${2:-}" "${3:-}"
+    collect_user_info "postgres" "${1:-$USER}" "${2:-$PASSWORD}" "${3:-$DB}"
     NEW_USER="$USER_INPUT_USERNAME"
     NEW_PASSWORD="$USER_INPUT_PASSWORD"
     NEW_DATABASE="$USER_INPUT_DATABASE"

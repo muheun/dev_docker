@@ -168,18 +168,21 @@ validate_username() {
     return 0
 }
 
-# 유효성 검사 - 비밀번호
+# 유효성 검사 - 비밀번호 (개발 환경용 - 관대한 정책)
 validate_password() {
     local password="$1"
-    local min_length="${2:-8}"
+    local min_length="${2:-1}"  # 개발 환경: 1자 이상만 요구
     
+    # 빈 문자열 체크
     if [ -z "$password" ]; then
+        print_error "비밀번호는 비어있을 수 없습니다."
         return 1
     fi
     
-    # 최소 길이 확인
+    # 최소 길이 확인 (개발 환경이므로 매우 관대하게)
     if [ ${#password} -lt $min_length ]; then
         print_error "비밀번호는 최소 ${min_length}자 이상이어야 합니다."
+        return 1  # 버그 수정: 실제로 실패 반환
     fi
     
     return 0

@@ -16,18 +16,18 @@ check_container "$CONTAINER_NAME"
 
 # 사용자 정보 수집
 if [ $# -eq 0 ]; then
-    # 파라미터가 없으면 대화형 모드
-    collect_user_info "tibero" "${USER:-devuser}" "${PASSWORD:-dev123!}"
+    # 파라미터가 없으면 대화형 모드 (.env 기본값 사용)
+    collect_user_info "tibero" "$USER" "$PASSWORD"
     USERNAME="$USER_INPUT_USERNAME"
     PASSWORD="$USER_INPUT_PASSWORD"
 elif [ $# -eq 1 ]; then
     # 사용자명만 있으면 비밀번호는 대화형으로
     USERNAME="$1"
-    read_input "비밀번호" "${PASSWORD:-dev123!}" PASSWORD "true"
+    read_input "비밀번호" "$PASSWORD" PASSWORD "true"
 else
-    # 기존 방식 유지
-    USERNAME="${1:-${USER:-devuser}}"
-    PASSWORD="${2:-${PASSWORD:-dev123!}}"
+    # 기존 방식 유지 (.env 기본값 사용)
+    USERNAME="${1:-$USER}"
+    PASSWORD="${2:-$PASSWORD}"
 fi
 
 print_section "사용자 생성"

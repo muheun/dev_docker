@@ -11,9 +11,6 @@ source "$PROJECT_ROOT/scripts/common.sh"
 # 스크립트 초기화
 init_script "Oracle CLI" "$SERVICE_DIR"
 
-# 컨테이너 실행 확인
-check_container "$CONTAINER_NAME"
-
 # Oracle 명령어 실행을 위한 헬퍼 함수
 exec_oracle() {
     docker exec ${1} bash -l -c "${2}"
@@ -28,7 +25,7 @@ show_interactive_menu() {
     while true; do
         print_section "Oracle CLI 도구"
         echo "1) SQL*Plus 접속"
-        echo "2) 컨테이너 쉘 접속"
+        echo "2) 쉘 접속 (root)"
         echo "3) 데이터베이스 관리"
         echo "4) 시스템 정보"
         echo "5) Oracle 관리"
@@ -40,8 +37,8 @@ show_interactive_menu() {
         read_input "선택" "0" choice
         
         case "$choice" in
-            1) show_sql_menu ;;
-            2) show_shell_menu ;;
+            1) sql_connect ;;
+            2) shell_access ;;
             3) show_db_management_menu ;;
             4) show_system_info_menu ;;
             5) show_oracle_management_menu ;;
@@ -61,72 +58,7 @@ show_interactive_menu() {
     done
 }
 
-# SQL 접속 메뉴
-show_sql_menu() {
-    print_section "SQL*Plus 접속"
-    echo "1) sys (sysdba)"
-    echo "2) system"
-    echo "3) 특정 사용자"
-    echo "0) 뒤로"
-    echo ""
-    
-    local choice
-    read_input "선택" "0" choice
-    
-    case "$choice" in
-        1)
-            print_info "SQL*Plus에 sys로 접속합니다..."
-            exec_oracle_it ${CONTAINER_NAME} "sqlplus sys/oracle@${ORACLE_HOST}:${ORACLE_PORT}/${ORACLE_SERVICE_NAME} as sysdba"
-            ;;
-        2)
-            print_info "SQL*Plus에 system으로 접속합니다..."
-            exec_oracle_it ${CONTAINER_NAME} "sqlplus system/oracle@${ORACLE_HOST}:${ORACLE_PORT}/${ORACLE_SERVICE_NAME}"
-            ;;
-        3)
-            local username password
-            read_input "사용자명" "" username
-            read_input "패스워드" "" password "true"
-            
-            if [ -n "$username" ] && [ -n "$password" ]; then
-                print_info "SQL*Plus에 ${username}로 접속합니다..."
-                if [ "$username" = "sys" ]; then
-                    exec_oracle_it ${CONTAINER_NAME} "sqlplus ${username}/${password}@${ORACLE_HOST}:${ORACLE_PORT}/${ORACLE_SERVICE_NAME} as sysdba"
-                else
-                    exec_oracle_it ${CONTAINER_NAME} "sqlplus ${username}/${password}@${ORACLE_HOST}:${ORACLE_PORT}/${ORACLE_SERVICE_NAME}"
-                fi
-            else
-                print_error "사용자명과 패스워드를 모두 입력해야 합니다."
-            fi
-            ;;
-        0) return ;;
-        *) print_error "잘못된 선택입니다." ;;
-    esac
-}
 
-# 쉘 접속 메뉴
-show_shell_menu() {
-    print_section "컨테이너 접속"
-    echo "1) Oracle 사용자로 접속"
-    echo "2) Root 사용자로 접속"
-    echo "0) 뒤로"
-    echo ""
-    
-    local choice
-    read_input "선택" "0" choice
-    
-    case "$choice" in
-        1)
-            print_info "Oracle 컨테이너에 접속합니다..."
-            docker exec -it ${CONTAINER_NAME} bash
-            ;;
-        2)
-            print_info "Root 권한으로 컨테이너에 접속합니다..."
-            docker exec -it ${CONTAINER_NAME} bash
-            ;;
-        0) return ;;
-        *) print_error "잘못된 선택입니다." ;;
-    esac
-}
 
 # 데이터베이스 관리 메뉴
 show_db_management_menu() {
@@ -286,6 +218,69 @@ show_backup_menu() {
     esac
 }
 
+# SQL 접속 (대화형 입력 지원)
+sql_connect() {
+    local username="$1"
+    local password="$2"
+    
+    # 파라미터 없으면 대화형 모드
+    if [ $# -eq 0 ]; then
+        print_section "Oracle SQL*Plus 접속 설정"
+        echo "1. sys (sysdba) - 시스템 관리자"
+        echo "2. system - 시스템 계정"
+        echo "3. 일반 사용자 (.env 기본값 사용)"
+        echo ""
+        read_input "선택" "3" choice
+        
+        case "$choice" in
+            1)
+                username="sys"
+                password="oracle"
+                ;;
+            2)
+                username="system"
+                password="oracle"
+                ;;
+            3)
+                # .env 값을 기본값으로 사용
+                read_input "사용자명" "$USER" username
+                read_input "비밀번호" "$PASSWORD" password "true"
+                ;;
+            *)
+                print_error "잘못된 선택입니다."
+                return 1
+                ;;
+        esac
+    elif [ $# -eq 1 ]; then
+        # 사용자명만 제공된 경우
+        username="$1"
+        if [ "$username" = "sys" ] || [ "$username" = "system" ]; then
+            password="oracle"
+        else
+            read_input "비밀번호" "$PASSWORD" password "true"
+        fi
+    fi
+    
+    # 접속 실행
+    if [ -n "$username" ] && [ -n "$password" ]; then
+        print_info "SQL*Plus에 ${username}으로 접속합니다..."
+        if [ "$username" = "sys" ]; then
+            exec_oracle_it ${CONTAINER_NAME} "sqlplus ${username}/${password}@${ORACLE_HOST}:${ORACLE_PORT}/${ORACLE_SERVICE_NAME} as sysdba"
+        else
+            exec_oracle_it ${CONTAINER_NAME} "sqlplus ${username}/${password}@${ORACLE_HOST}:${ORACLE_PORT}/${ORACLE_SERVICE_NAME}"
+        fi
+    else
+        print_error "사용자명과 비밀번호를 모두 입력해야 합니다."
+        return 1
+    fi
+}
+
+# 컨테이너 shell 접속 (root 권한)
+shell_access() {
+    print_info "Oracle 컨테이너에 root 권한으로 접속 중..."
+    docker exec -it -u root ${CONTAINER_NAME} bash
+}
+
 # 상세한 데이터베이스 상태 확인
 show_database_status() {
     print_section "데이터베이스 상태 확인"
@@ -351,62 +346,42 @@ case "$1" in
         echo ""
         echo "사용법: $0 [명령어] [옵션...]"
         echo ""
-        echo -e "${BLUE}명령어 모드:${NC}"
-        echo "  sql [user] [pass]  - SQL*Plus 실행"
-        echo "  shell              - 컨테이너 bash 쉘 접속"
-        echo "  root               - root 권한으로 컨테이너 접속"
+        echo -e "${BLUE}기본 명령어:${NC}"
+        echo "  sql                - SQL*Plus 접속 (대화형)"
+        echo "  sh                 - 컨테이너 쉘 접속 (root)"
         echo "  status             - 데이터베이스 상태 확인"
         echo "  start/stop/restart - 데이터베이스 제어"
         echo "  logs/ps/env        - 시스템 정보"
         echo "  sessions/tablespaces/memory/locks - Oracle 관리"
         echo "  exec [cmd]         - 명령어 실행"
         echo ""
+        echo -e "${BLUE}예제:${NC}"
+        echo "  $0 sql                        # .env 기본값으로 접속"
+        echo "  $0 sql sys                    # sys/oracle로 접속"
+        echo "  $0 sh                         # 컨테이너 쉘 접속"
+        echo ""
         echo -e "${BLUE}대화형 모드:${NC}"
         echo "  $0                 # 대화형 메뉴 실행"
         ;;
     
     shell|sh)
-        print_info "Oracle 컨테이너에 접속합니다..."
-        docker exec -it ${CONTAINER_NAME} bash
-        ;;
-    
-    root)
-        print_info "Root 권한으로 컨테이너에 접속합니다..."
-        docker exec -it ${CONTAINER_NAME} bash
+        check_container "$CONTAINER_NAME"
+        shell_access
         ;;
     
     sql)
-        USER="${2}"
-        PASS="${3}"
-        
-        if [ -z "$USER" ]; then
-            print_info "SQL*Plus에 system으로 접속합니다..."
-            exec_oracle_it ${CONTAINER_NAME} "sqlplus system/oracle@${ORACLE_HOST}:${ORACLE_PORT}/${ORACLE_SERVICE_NAME}"
-        elif [ "$USER" = "sys" ] && [ -z "$PASS" ]; then
-            print_info "SQL*Plus에 sys로 접속합니다..."
-            exec_oracle_it ${CONTAINER_NAME} "sqlplus sys/oracle@${ORACLE_HOST}:${ORACLE_PORT}/${ORACLE_SERVICE_NAME} as sysdba"
-        elif [ -n "$PASS" ]; then
-            print_info "SQL*Plus에 ${USER}로 접속합니다..."
-            if [ "$USER" = "sys" ]; then
-                exec_oracle_it ${CONTAINER_NAME} "sqlplus ${USER}/${PASS}@${ORACLE_HOST}:${ORACLE_PORT}/${ORACLE_SERVICE_NAME} as sysdba"
-            else
-                exec_oracle_it ${CONTAINER_NAME} "sqlplus ${USER}/${PASS}@${ORACLE_HOST}:${ORACLE_PORT}/${ORACLE_SERVICE_NAME}"
-            fi
-        else
-            print_info "SQL*Plus에 ${USER}로 접속합니다 (비밀번호 입력 필요)..."
-            if [ "$USER" = "sys" ]; then
-                exec_oracle_it ${CONTAINER_NAME} "sqlplus ${USER}@localhost:1521/XE as sysdba"
-            else
-                exec_oracle_it ${CONTAINER_NAME} "sqlplus ${USER}@localhost:1521/XE"
-            fi
-        fi
+        check_container "$CONTAINER_NAME"
+        shift
+        sql_connect "$@"
         ;;
     
     status)
+        check_container "$CONTAINER_NAME"
         show_database_status
         ;;
     
     start)
+        check_container "$CONTAINER_NAME"
         print_info "데이터베이스를 시작합니다..."
         exec_oracle ${CONTAINER_NAME} "sqlplus sys/oracle@localhost:1521/XE as sysdba <<EOF
 STARTUP;
@@ -415,6 +390,7 @@ EOF"
         ;;
     
     stop)
+        check_container "$CONTAINER_NAME"
         print_warning "데이터베이스를 중지합니다..."
         exec_oracle ${CONTAINER_NAME} "sqlplus sys/oracle@localhost:1521/XE as sysdba <<EOF
 SHUTDOWN IMMEDIATE;
@@ -423,6 +399,7 @@ EOF"
         ;;
     
     restart)
+        check_container "$CONTAINER_NAME"
         print_warning "데이터베이스를 재시작합니다..."
         exec_oracle ${CONTAINER_NAME} "sqlplus sys/oracle@localhost:1521/XE as sysdba <<EOF
 SHUTDOWN IMMEDIATE;
@@ -438,25 +415,30 @@ EOF"
         ;;
     
     ps)
+        check_container "$CONTAINER_NAME"
         print_info "Oracle 프로세스 확인..."
         docker exec ${CONTAINER_NAME} ps aux | grep -E "(xe_|oracle)" | grep -v grep
         ;;
     
     env)
+        check_container "$CONTAINER_NAME"
         print_info "Oracle 환경변수..."
         docker exec ${CONTAINER_NAME} env | grep -E '(ORACLE|NLS|PATH|LD_LIBRARY)' | sort
         ;;
     
     exec)
+        check_container "$CONTAINER_NAME"
         shift
         if [ $# -eq 0 ]; then
             print_error "실행할 명령어를 지정하세요"
             exit 1
         fi
+        print_info "명령어 실행: $*"
         exec_oracle_it ${CONTAINER_NAME} "$*"
         ;;
     
     sessions)
+        check_container "$CONTAINER_NAME"
         print_info "활성 세션 목록..."
         docker exec ${CONTAINER_NAME} bash -l -c "
             echo \"SELECT SID, SERIAL#, USERNAME, STATUS, PROGRAM FROM V\\\$SESSION WHERE STATUS = 'ACTIVE' AND USERNAME IS NOT NULL ORDER BY SID;\" | \
@@ -464,6 +446,7 @@ EOF"
         ;;
     
     tablespaces)
+        check_container "$CONTAINER_NAME"
         print_info "테이블스페이스 상태..."
         docker exec ${CONTAINER_NAME} bash -l -c "
             echo 'SELECT TABLESPACE_NAME, ROUND(BYTES/(1024*1024),2) MB_SIZE, ROUND((BYTES-FREE_BYTES)/(1024*1024),2) MB_USED, ROUND(((BYTES-FREE_BYTES)/BYTES)*100,2) PCT_USED FROM (SELECT DF.TABLESPACE_NAME, DF.BYTES, NVL(FS.BYTES,0) FREE_BYTES FROM (SELECT TABLESPACE_NAME, SUM(BYTES) BYTES FROM DBA_DATA_FILES GROUP BY TABLESPACE_NAME) DF LEFT JOIN (SELECT TABLESPACE_NAME, SUM(BYTES) BYTES FROM DBA_FREE_SPACE GROUP BY TABLESPACE_NAME) FS ON DF.TABLESPACE_NAME = FS.TABLESPACE_NAME) ORDER BY PCT_USED DESC;' | \
@@ -471,6 +454,7 @@ EOF"
         ;;
     
     memory)
+        check_container "$CONTAINER_NAME"
         print_info "메모리 사용 현황..."
         echo ""
         print_section "SGA 정보"
@@ -483,6 +467,7 @@ EOF"
         ;;
     
     locks)
+        check_container "$CONTAINER_NAME"
         print_info "테이블 락 확인..."
         docker exec ${CONTAINER_NAME} bash -l -c "
             echo 'SELECT S.SID, S.SERIAL#, S.USERNAME, O.OBJECT_NAME, L.LOCKED_MODE FROM V\$LOCKED_OBJECT L, V\$SESSION S, DBA_OBJECTS O WHERE L.SESSION_ID = S.SID AND L.OBJECT_ID = O.OBJECT_ID ORDER BY S.SID;' | \

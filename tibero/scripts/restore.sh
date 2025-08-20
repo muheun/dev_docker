@@ -175,7 +175,7 @@ case "$RESTORE_MODE" in
             FROM_USER="$BACKUP_USER"
             print_info "원본 사용자: $FROM_USER"
         else
-            read_input "원본 사용자명" "" FROM_USER
+            read_input "원본 사용자명" "$USER" FROM_USER
         fi
         
         read_input "대상 사용자명" "$USER" TO_USER
@@ -195,7 +195,7 @@ case "$RESTORE_MODE" in
         fi
         
         # 대상 사용자 패스워드 입력
-        read_input "대상 사용자 $TO_USER의 패스워드" "" TO_PASSWORD "true"
+        read_input "대상 사용자 $TO_USER의 패스워드" "$PASSWORD" TO_PASSWORD "true"
         
         print_info "복원 모드: 사용자 재매핑 ($FROM_USER → $TO_USER)"
         ;;
@@ -212,11 +212,11 @@ case "$RESTORE_MODE" in
             if [ "$RESTORE_USER" = "$USER" ]; then
                 RESTORE_PASSWORD="$PASSWORD"
             else
-                read_input "사용자 $RESTORE_USER의 패스워드" "" RESTORE_PASSWORD "true"
+                read_input "사용자 $RESTORE_USER의 패스워드" "$PASSWORD" RESTORE_PASSWORD "true"
             fi
         else
             read_input "복원할 사용자명" "$USER" RESTORE_USER
-            read_input "사용자 $RESTORE_USER의 패스워드" "" RESTORE_PASSWORD "true"
+            read_input "사용자 $RESTORE_USER의 패스워드" "$PASSWORD" RESTORE_PASSWORD "true"
         fi
         
         print_info "복원 모드: 전체 복원"

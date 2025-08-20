@@ -140,7 +140,7 @@ restore_external_file() {
         fi
         
         if [ -z "$TARGET_DB_NAME" ]; then
-            read_input "대상 데이터베이스 이름" "" TARGET_DB_NAME
+            read_input "대상 데이터베이스 이름" "$DATABASE" TARGET_DB_NAME
             if [ -z "$TARGET_DB_NAME" ]; then
                 print_error "데이터베이스 이름이 필요합니다."
                 exit 1
