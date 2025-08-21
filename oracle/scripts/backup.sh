@@ -6,7 +6,7 @@ SERVICE_DIR="$(dirname "$SCRIPT_DIR")"
 PROJECT_ROOT="$(dirname "$(dirname "$SCRIPT_DIR")")"
 
 # 공통 함수 라이브러리 로드
-source "$PROJECT_ROOT/scripts/common.sh"
+source "$PROJECT_ROOT/_lib/common.sh"
 
 # 스크립트 초기화
 init_script "Oracle 백업" "$SERVICE_DIR"
@@ -77,11 +77,19 @@ case "$1" in
         # 대화형 모드
         print_info "대화형 백업 모드를 시작합니다."
         
-        select_backup_type "oracle" "$APP_USER"
-        if [ $? -eq 255 ]; then
+        # Oracle 전용 백업 메뉴 구성
+        menu_options=(
+            "기본 스키마 백업 (${APP_USER})"
+            "전체 데이터베이스 백업"
+            "특정 스키마 백업"
+            "백업 목록 보기"
+        )
+        
+        select_menu_with_cancel "백업 타입 선택" "${menu_options[@]}"
+        if [ $? -eq 255 ]; then  # 취소
             exit 0
         fi
-        backup_choice=$SELECTED_BACKUP_TYPE
+        backup_choice=$SELECTED_MENU_INDEX
         
         case "$backup_choice" in
             0)  # 기본 스키마 백업

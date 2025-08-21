@@ -6,8 +6,8 @@ SERVICE_DIR="$(dirname "$SCRIPT_DIR")"
 PROJECT_ROOT="$(dirname "$(dirname "$SCRIPT_DIR")")"
 
 # 공통 함수 라이브러리 로드
-if [ -f "$PROJECT_ROOT/scripts/common.sh" ]; then
-    source "$PROJECT_ROOT/scripts/common.sh"
+if [ -f "$PROJECT_ROOT/_lib/common.sh" ]; then
+    source "$PROJECT_ROOT/_lib/common.sh"
 else
     # 색상 정의 (fallback)
     RED='\033[0;31m'

@@ -6,7 +6,7 @@ SERVICE_DIR="$(dirname "$SCRIPT_DIR")"
 PROJECT_ROOT="$(dirname "$(dirname "$SCRIPT_DIR")")"
 
 # 공통 함수 라이브러리 로드
-source "$PROJECT_ROOT/scripts/common.sh"
+source "$PROJECT_ROOT/_lib/common.sh"
 
 # 스크립트 초기화
 init_script "MariaDB 백업" "$SERVICE_DIR"
@@ -77,22 +77,34 @@ case "$1" in
         # 대화형 모드
         print_info "대화형 백업 모드를 시작합니다."
         
-        select_backup_type "mariadb" "$DATABASE"
-        if [ $? -eq 255 ]; then
+        # MariaDB 전용 백업 메뉴 구성
+        menu_options=(
+            "기본 데이터베이스 백업 (${DATABASE})"
+            "모든 데이터베이스 백업"
+            "특정 데이터베이스 백업"
+            "백업 목록 보기"
+        )
+        
+        select_menu_with_cancel "백업 타입 선택" "${menu_options[@]}"
+        if [ $? -eq 255 ]; then  # 취소
             exit 0
         fi
-        backup_choice=$SELECTED_BACKUP_TYPE
+        backup_choice=$SELECTED_MENU_INDEX
         
         case "$backup_choice" in
             0)  # 기본 데이터베이스 백업
                 BACKUP_MODE="single"
                 TARGET_DB="$DATABASE"
                 ;;
-            1)  # 특정 데이터베이스 백업
+            1)  # 모든 데이터베이스 백업
+                BACKUP_MODE="all"
+                TARGET_DB="all_databases"
+                ;;
+            2)  # 특정 데이터베이스 백업
                 BACKUP_MODE="single"
                 read_input "백업할 데이터베이스명" "$DATABASE" TARGET_DB
                 ;;
-            2)  # 백업 목록 보기
+            3)  # 백업 목록 보기
                 show_backup_list
                 exit 0
                 ;;

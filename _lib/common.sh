@@ -21,6 +21,7 @@ readonly INFO_ICON="ℹ"
 # 전역 변수
 SELECTED_BACKUP=""
 SELECTED_BACKUP_TYPE=""
+SELECTED_MENU_INDEX=""
 
 # 사용자 입력 받기 함수 (기본값 지원)
 # 사용법: read_input "프롬프트" "기본값" "변수명" [password]
@@ -421,7 +422,7 @@ select_menu_with_cancel() {
         
         # 유효한 선택인지 확인
         if [[ "$choice" =~ ^[0-9]+$ ]] && [ "$choice" -ge 1 ] && [ "$choice" -le "${#options[@]}" ]; then
-            echo "$((choice-1))"
+            SELECTED_MENU_INDEX=$((choice-1))
             return 0
         else
             print_warning "잘못된 선택입니다. 다시 선택해주세요."
@@ -541,41 +542,8 @@ is_interactive_mode() {
     return 1
 }
 
-# 백업 타입 선택 메뉴
-select_backup_type() {
-    local service_type="$1"  # oracle, mariadb, postgres, tibero
-    local default_user="$2"
-    
-    case "$service_type" in
-        oracle)
-            local options=(
-                "기본 스키마 백업 (${default_user})"
-                "전체 데이터베이스 백업"
-                "특정 스키마 백업"
-                "백업 목록 보기"
-            )
-            ;;
-        mariadb|postgres)
-            local options=(
-                "기본 사용자 백업 (${default_user})"
-                "특정 사용자 백업"
-                "백업 목록 보기"
-            )
-            ;;
-        tibero)
-            local options=(
-                "기본 사용자 백업 (${default_user})"
-                "전체 데이터베이스 백업"
-                "특정 사용자 백업"
-                "백업 목록 보기"
-            )
-            ;;
-    esac
-    
-    select_menu_with_cancel "백업 타입 선택" "${options[@]}"
-    SELECTED_BACKUP_TYPE=$?
-    return $SELECTED_BACKUP_TYPE
-}
+# select_backup_type() 함수 제거됨
+# 각 서비스별 backup.sh에서 자체 메뉴를 구성하도록 리팩토링됨
 
 # 스키마/사용자 목록 조회 (Oracle/Tibero용)
 get_schema_list() {

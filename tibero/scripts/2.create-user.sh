@@ -6,7 +6,7 @@ SERVICE_DIR="$(dirname "$SCRIPT_DIR")"
 PROJECT_ROOT="$(dirname "$(dirname "$SCRIPT_DIR")")"
 
 # 공통 함수 라이브러리 로드
-source "$PROJECT_ROOT/scripts/common.sh"
+source "$PROJECT_ROOT/_lib/common.sh"
 
 # 스크립트 초기화
 init_script "Tibero 사용자 생성" "$SERVICE_DIR"
