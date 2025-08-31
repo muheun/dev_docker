@@ -19,6 +19,7 @@ tibero/dump/
 mariadb/dump/
 postgres/dump/
 redis/dump/
+qdrant/dump/
 
 # Database backup files
 *.sql

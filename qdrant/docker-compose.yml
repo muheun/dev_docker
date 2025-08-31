@@ -1,0 +1,47 @@
+services:
+  qdrant:
+    build: .
+    container_name: ${CONTAINER_NAME}
+    restart: unless-stopped
+    environment:
+      # API 키는 선택사항 (개발 환경에서는 비활성화)
+      # API_KEY가 빈 값이면 환경 변수를 설정하지 않음
+      # QDRANT__SERVICE__API_KEY: ${API_KEY}  # .env에 값이 있을 때만 주석 해제
+      QDRANT__SERVICE__ENABLE_TLS: ${ENABLE_TLS:-false}
+      QDRANT__LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      QDRANT__SERVICE__HOST: 0.0.0.0
+      QDRANT__SERVICE__HTTP_PORT: 6333
+      QDRANT__SERVICE__GRPC_PORT: 6334
+      # 성능 설정
+      QDRANT__STORAGE__STORAGE_PATH: /qdrant/storage
+      QDRANT__STORAGE__SNAPSHOTS_PATH: /qdrant/snapshots
+      QDRANT__STORAGE__ON_DISK_PAYLOAD: ${ON_DISK_PAYLOAD:-true}
+      QDRANT__STORAGE__WAL__WAL_CAPACITY_MB: ${WAL_CAPACITY_MB:-32}
+      QDRANT__STORAGE__WAL__WAL_SEGMENTS_AHEAD: ${WAL_SEGMENTS_AHEAD:-0}
+      QDRANT__STORAGE__PERFORMANCE__MAX_SEARCH_THREADS: ${MAX_SEARCH_THREADS:-0}
+      QDRANT__STORAGE__OPTIMIZERS__DELETED_THRESHOLD: ${DELETED_THRESHOLD:-0.2}
+      QDRANT__STORAGE__OPTIMIZERS__VACUUM_MIN_VECTOR_NUMBER: ${VACUUM_MIN_VECTOR_NUMBER:-1000}
+      QDRANT__STORAGE__OPTIMIZERS__DEFAULT_SEGMENT_NUMBER: ${DEFAULT_SEGMENT_NUMBER:-0}
+      # MAX_SEGMENT_SIZE_KB와 MEMMAP_THRESHOLD_KB는 빈 값일 때 설정하지 않음 (Qdrant 기본값 사용)
+      QDRANT__STORAGE__OPTIMIZERS__INDEXING_THRESHOLD_KB: ${INDEXING_THRESHOLD_KB:-20000}
+      QDRANT__STORAGE__OPTIMIZERS__FLUSH_INTERVAL_SEC: ${FLUSH_INTERVAL_SEC:-5}
+      QDRANT__STORAGE__OPTIMIZERS__MAX_OPTIMIZATION_THREADS: ${MAX_OPTIMIZATION_THREADS:-1}
+      TZ: ${TIMEZONE:-Asia/Seoul}
+    ports:
+      - "${REST_PORT:-16333}:6333"  # REST API & Web UI
+      - "${GRPC_PORT:-16334}:6334"  # gRPC API
+    volumes:
+      - ./data/storage:/qdrant/storage
+      - ./snapshots:/qdrant/snapshots
+      - ./init:/qdrant/init:ro
+      - ./config:/qdrant/config:ro
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:6333/readyz"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+networks:
+  default:
+    name: ${NETWORK_NAME:-dev-network}
+    external: true
