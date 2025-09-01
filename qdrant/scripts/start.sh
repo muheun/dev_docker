@@ -12,6 +12,9 @@ source "$PROJECT_ROOT/_lib/common.sh"
 # 스크립트 초기화
 init_script "Qdrant 서비스 시작" "$SERVICE_DIR"
 
+# .env 파일 로드
+load_env "$SERVICE_DIR"
+
 # 디렉토리 생성
 print_info "필요한 디렉토리 생성 중..."
 cd "$SERVICE_DIR"
