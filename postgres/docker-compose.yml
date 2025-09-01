@@ -2,7 +2,7 @@ services:
   postgres:
     build: .
     container_name: ${CONTAINER_NAME}
-    restart: unless-stopped
+    restart: always
     command: |
       -c shared_buffers=${SHARED_BUFFERS:-256MB}
       -c max_connections=${MAX_CONNECTIONS:-200}

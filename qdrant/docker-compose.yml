@@ -2,7 +2,7 @@ services:
   qdrant:
     build: .
     container_name: ${CONTAINER_NAME}
-    restart: unless-stopped
+    restart: always
     environment:
       # API 키는 선택사항 (개발 환경에서는 비활성화)
       # API_KEY가 빈 값이면 환경 변수를 설정하지 않음

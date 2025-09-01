@@ -2,7 +2,7 @@ services:
   mariadb:
     build: .
     container_name: ${CONTAINER_NAME}
-    restart: unless-stopped
+    restart: always
     command: |
       --character-set-server=${CHARSET:-utf8mb4}
       --collation-server=${COLLATION:-utf8mb4_unicode_ci}
