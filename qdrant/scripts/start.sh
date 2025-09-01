@@ -9,11 +9,8 @@ PROJECT_ROOT="$(dirname "$SERVICE_DIR")"
 # common.sh 로드
 source "$PROJECT_ROOT/_lib/common.sh"
 
-# 스크립트 초기화
+# 스크립트 초기화 (init_script가 load_env를 자동으로 호출함)
 init_script "Qdrant 서비스 시작" "$SERVICE_DIR"
-
-# .env 파일 로드
-load_env "$SERVICE_DIR"
 
 # 디렉토리 생성
 print_info "필요한 디렉토리 생성 중..."

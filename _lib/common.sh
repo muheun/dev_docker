@@ -143,6 +143,16 @@ load_env() {
     
     if [ ! -f "$env_file" ]; then
         print_error ".env 파일을 찾을 수 없습니다: $env_file"
+        return 1
+    fi
+    
+    # Windows CRLF를 Unix LF로 자동 변환 (Linux/Mac에서만)
+    if [[ "$OSTYPE" == "linux-gnu"* ]] || [[ "$OSTYPE" == "darwin"* ]]; then
+        if grep -q $'\r' "$env_file" 2>/dev/null; then
+            print_warning "Windows 줄바꿈 문자(CRLF) 감지됨. 자동 변환 중..."
+            sed -i.bak 's/\r$//' "$env_file" 2>/dev/null || sed -i '' 's/\r$//' "$env_file" 2>/dev/null
+            print_success "줄바꿈 문자 변환 완료"
+        fi
     fi
     
     set -a
