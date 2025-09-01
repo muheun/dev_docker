@@ -4,9 +4,8 @@ services:
     container_name: ${CONTAINER_NAME}
     restart: always
     environment:
-      # API 키는 선택사항 (개발 환경에서는 비활성화)
-      # API_KEY가 빈 값이면 환경 변수를 설정하지 않음
-      # QDRANT__SERVICE__API_KEY: ${API_KEY}  # .env에 값이 있을 때만 주석 해제
+      # API 키 설정 (보안 강화)
+      QDRANT__SERVICE__API_KEY: ${API_KEY}
       QDRANT__SERVICE__ENABLE_TLS: ${ENABLE_TLS:-false}
       QDRANT__LOG_LEVEL: ${LOG_LEVEL:-INFO}
       QDRANT__SERVICE__HOST: 0.0.0.0
@@ -32,11 +31,9 @@ services:
       - "${GRPC_PORT:-16334}:6334"  # gRPC API
     volumes:
       - ./data/storage:/qdrant/storage
-      - ./snapshots:/qdrant/snapshots
-      - ./init:/qdrant/init:ro
-      - ./config:/qdrant/config:ro
+      - ./data/snapshots:/qdrant/snapshots
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:6333/readyz"]
+      test: ["CMD", "sh", "-c", "if [ -n \"$$API_KEY\" ]; then curl -f -H \"api-key: $$API_KEY\" http://localhost:6333/readyz; else curl -f http://localhost:6333/readyz; fi"]
       interval: 10s
       timeout: 5s
       retries: 5

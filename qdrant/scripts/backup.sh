@@ -20,6 +20,13 @@ check_container "$CONTAINER_NAME"
 # API 설정
 API_URL="http://localhost:${REST_PORT:-16333}"
 
+# API 키 헤더 설정
+if [ -n "$API_KEY" ]; then
+    API_HEADER="-H \"api-key: $API_KEY\""
+else
+    API_HEADER=""
+fi
+
 print_header "Qdrant 컬렉션별 백업"
 
 # 타임스탬프 생성
@@ -29,7 +36,7 @@ mkdir -p "$backup_dir"
 
 # 컬렉션 목록 가져오기
 print_info "컬렉션 목록 조회 중..."
-collections=$(curl -s "$API_URL/collections" | jq -r '.result.collections[].name' 2>/dev/null)
+collections=$(eval "curl -s $API_HEADER \"$API_URL/collections\"" | jq -r '.result.collections[].name' 2>/dev/null)
 
 if [ -z "$collections" ]; then
     print_warning "백업할 컬렉션이 없습니다."
@@ -47,15 +54,15 @@ for collection in $collections; do
     print_info "컬렉션 백업: $collection"
     
     # 스냅샷 생성
-    snapshot_result=$(curl -s -X POST "$API_URL/collections/$collection/snapshots")
+    snapshot_result=$(eval "curl -s -X POST $API_HEADER \"$API_URL/collections/$collection/snapshots\"")
     
     if echo "$snapshot_result" | jq -e '.status == "ok"' > /dev/null 2>&1; then
         snapshot_name=$(echo "$snapshot_result" | jq -r '.result.name')
         
         # 스냅샷 다운로드
-        curl -s "$API_URL/collections/$collection/snapshots/$snapshot_name" \
-             -o "$backup_dir/${collection}.snapshot" \
-             --progress-bar
+        eval "curl -s $API_HEADER \"$API_URL/collections/$collection/snapshots/$snapshot_name\" \
+             -o \"$backup_dir/${collection}.snapshot\" \
+             --progress-bar"
         
         if [ -f "$backup_dir/${collection}.snapshot" ]; then
             file_size=$(du -sh "$backup_dir/${collection}.snapshot" | cut -f1)

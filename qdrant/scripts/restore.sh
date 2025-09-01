@@ -21,6 +21,15 @@ check_container "$CONTAINER_NAME"
 API_URL="http://localhost:${REST_PORT:-16333}"
 backup_base_dir="${SERVICE_DIR}/dump"
 
+# API 키 헤더 설정
+if [ -n "$API_KEY" ]; then
+    API_HEADER="-H \"api-key: $API_KEY\""
+    DOCKER_API_HEADER="-H 'api-key: $API_KEY'"
+else
+    API_HEADER=""
+    DOCKER_API_HEADER=""
+fi
+
 # 메인 실행
 if [ -n "$1" ]; then
     # 명령줄 인자로 타임스탬프가 제공된 경우 (역호환성)
@@ -103,10 +112,10 @@ for snapshot_file in "$backup_dir"/*.snapshot; do
         print_info "컬렉션 복원: $collection_name"
         
         # 기존 컬렉션 확인 및 삭제
-        existing=$(curl -s "$API_URL/collections/$collection_name" 2>/dev/null)
+        existing=$(eval "curl -s $API_HEADER \"$API_URL/collections/$collection_name\"" 2>/dev/null)
         if echo "$existing" | jq -e '.status == "ok"' > /dev/null 2>&1; then
             print_info "기존 컬렉션 삭제 중..."
-            curl -s -X DELETE "$API_URL/collections/$collection_name" > /dev/null 2>&1
+            eval "curl -s -X DELETE $API_HEADER \"$API_URL/collections/$collection_name\"" > /dev/null 2>&1
             sleep 1
         fi
         
@@ -119,18 +128,18 @@ for snapshot_file in "$backup_dir"/*.snapshot; do
             print_info "스냅샷 업로드 중... (${file_size_mb}MB)"
             
             # 스냅샷 업로드 (컬렉션이 없으면 자동 생성됨)
-            result=$(curl -s -X POST \
-                -F "snapshot=@$snapshot_file" \
-                "$API_URL/collections/$collection_name/snapshots/upload?priority=snapshot")
+            result=$(eval "curl -s -X POST $API_HEADER \
+                -F \"snapshot=@$snapshot_file\" \
+                \"$API_URL/collections/$collection_name/snapshots/upload?priority=snapshot\"")
         else
             # 큰 파일은 컨테이너 내부에서 처리
             print_info "스냅샷 파일을 컨테이너로 복사 중... (${file_size_mb}MB)"
             docker cp "$snapshot_file" "$CONTAINER_NAME:/tmp/${collection_name}.snapshot"
             
             # 컨테이너 내부에서 복원 실행 (컬렉션이 없으면 자동 생성됨)
-            result=$(docker exec "$CONTAINER_NAME" curl -s -X POST \
-                -F "snapshot=@/tmp/${collection_name}.snapshot" \
-                "http://localhost:6333/collections/$collection_name/snapshots/upload?priority=snapshot")
+            result=$(docker exec "$CONTAINER_NAME" sh -c "curl -s -X POST $DOCKER_API_HEADER \
+                -F 'snapshot=@/tmp/${collection_name}.snapshot' \
+                'http://localhost:6333/collections/$collection_name/snapshots/upload?priority=snapshot'")
             
             # 임시 파일 정리
             docker exec "$CONTAINER_NAME" rm -f "/tmp/${collection_name}.snapshot"
@@ -164,12 +173,12 @@ fi
 if [ "$success_count" -gt 0 ]; then
     echo ""
     print_section "복원 후 상태"
-    collections=$(curl -s "$API_URL/collections" | jq -r '.result.collections[].name' 2>/dev/null)
+    collections=$(eval "curl -s $API_HEADER \"$API_URL/collections\"" | jq -r '.result.collections[].name' 2>/dev/null)
     if [ -n "$collections" ]; then
         echo "활성 컬렉션:"
         echo "$collections" | while read -r col; do
             if [ -n "$col" ]; then
-                info=$(curl -s "$API_URL/collections/$col" | jq '.result' 2>/dev/null)
+                info=$(eval "curl -s $API_HEADER \"$API_URL/collections/$col\"" | jq '.result' 2>/dev/null)
                 points_count=$(echo "$info" | jq '.points_count' 2>/dev/null)
                 echo "  - $col (포인트: ${points_count:-0}개)"
             fi
