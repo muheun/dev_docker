@@ -54,6 +54,16 @@ if [ "$DOWN_OPTION" = true ]; then
     else
         echo -e "${BLUE}Oracle 서비스를 중지하고 컨테이너를 제거합니다...${NC}"
     fi
+
+    # DB 정상 종료 시도 (컨테이너가 실행 중일 때만)
+    if docker ps --format '{{.Names}}' | grep -q "^${CONTAINER_NAME}$"; then
+        docker exec -u oracle ${CONTAINER_NAME} bash -lc "sqlplus -L -s / as sysdba <<'SQL'
+WHENEVER SQLERROR CONTINUE
+SHUTDOWN IMMEDIATE;
+EXIT
+SQL
+" >/dev/null 2>&1 || true
+    fi
     
     cd "$SERVICE_DIR"
     if [ "$DOWN_VOLUME_OPTION" = true ]; then
@@ -74,6 +84,15 @@ if [ "$DOWN_OPTION" = true ]; then
 else
     # 컨테이너만 중지
     echo -e "${BLUE}Oracle 서비스를 중지합니다...${NC}"
+
+    # DB 정상 종료 시도
+    docker exec -u oracle ${CONTAINER_NAME} bash -lc "sqlplus -L -s / as sysdba <<'SQL'
+WHENEVER SQLERROR CONTINUE
+SHUTDOWN IMMEDIATE;
+EXIT
+SQL
+" >/dev/null 2>&1 || true
+
     docker stop ${CONTAINER_NAME}
     
     # 중지 확인

@@ -2,6 +2,7 @@ services:
   oracle:
     build: .
     image: dev-oracle1-custom
+    platform: linux/amd64
     container_name: ${CONTAINER_NAME}
     ports:
       - "${PORT:-11521}:1521"
@@ -10,10 +11,11 @@ services:
     volumes:
       # Named Volume 사용 (Docker가 관리)
       - oracle_data:/u01/app/oracle/oradata
+      - oracle_fra:/u01/app/oracle/fast_recovery_area
       - ./dump:/dump
     # 데이터베이스 연결 상태 확인
     healthcheck:
-      test: ["CMD", "bash", "-l", "-c", "echo 'SELECT 1 FROM DUAL;' | sqlplus -s system/oracle@localhost:1521/XE"]
+      test: ["CMD-SHELL", "su - oracle -c \"echo 'SELECT 1 FROM DUAL;' | sqlplus -s / as sysdba\""]
       interval: 30s
       timeout: 10s
       retries: 5
@@ -22,6 +24,7 @@ services:
 # Named Volume 정의
 volumes:
   oracle_data:
+  oracle_fra:
 
 networks:
   default:

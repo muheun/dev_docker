@@ -1,0 +1,13 @@
+{
+    "timestamp": "20250819_222747",
+    "schema": "devuser",
+    "backup_type": "schema",
+    "container": "dev-oracle1",
+    "oracle_version": "",
+    "backup_date": "2025-08-19T22:27:50+09:00",
+    "dumpfile": "backup.dmp",
+    "logfile": "backup.log",
+    "backup_size": "16K",
+    "characterset": "AL32UTF8",
+    "exp_compress": "Y"
+}

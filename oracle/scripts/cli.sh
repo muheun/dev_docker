@@ -11,6 +11,12 @@ source "$PROJECT_ROOT/_lib/common.sh"
 # 스크립트 초기화
 init_script "Oracle CLI" "$SERVICE_DIR"
 
+# Oracle 접속 기본값 주입 (미설정 시 안전한 기본값 사용)
+ORACLE_HOST="${ORACLE_HOST:-localhost}"
+ORACLE_PORT="${ORACLE_PORT:-1521}"
+ORACLE_SERVICE_NAME="${ORACLE_SERVICE_NAME:-XE}"
+ORACLE_SID="${ORACLE_SID:-XE}"
+
 # Oracle 명령어 실행을 위한 헬퍼 함수
 exec_oracle() {
     docker exec ${1} bash -l -c "${2}"
@@ -77,7 +83,7 @@ show_db_management_menu() {
         1) show_database_status ;;
         2) 
             print_info "데이터베이스를 시작합니다..."
-            exec_oracle ${CONTAINER_NAME} "sqlplus sys/oracle@localhost:1521/XE as sysdba <<EOF
+            exec_oracle ${CONTAINER_NAME} "sqlplus sys/${NEW_SYS_PASSWORD:-${SYS_PASSWORD}}@${ORACLE_HOST}:${ORACLE_PORT}/${ORACLE_SERVICE_NAME} as sysdba <<EOF
 STARTUP;
 EXIT;
 EOF"
@@ -85,7 +91,7 @@ EOF"
         3)
             if confirm "데이터베이스를 중지하시겠습니까?" "N"; then
                 print_info "데이터베이스를 중지합니다..."
-                exec_oracle ${CONTAINER_NAME} "sqlplus sys/oracle@localhost:1521/XE as sysdba <<EOF
+                exec_oracle ${CONTAINER_NAME} "sqlplus sys/${NEW_SYS_PASSWORD:-${SYS_PASSWORD}}@${ORACLE_HOST}:${ORACLE_PORT}/${ORACLE_SERVICE_NAME} as sysdba <<EOF
 SHUTDOWN IMMEDIATE;
 EXIT;
 EOF"
@@ -94,7 +100,7 @@ EOF"
         4)
             if confirm "데이터베이스를 재시작하시겠습니까?" "N"; then
                 print_info "데이터베이스를 재시작합니다..."
-                exec_oracle ${CONTAINER_NAME} "sqlplus sys/oracle@localhost:1521/XE as sysdba <<EOF
+                exec_oracle ${CONTAINER_NAME} "sqlplus sys/${NEW_SYS_PASSWORD:-${SYS_PASSWORD}}@${ORACLE_HOST}:${ORACLE_PORT}/${ORACLE_SERVICE_NAME} as sysdba <<EOF
 SHUTDOWN IMMEDIATE;
 STARTUP;
 EXIT;
@@ -162,31 +168,31 @@ show_oracle_management_menu() {
     case "$choice" in
         1)
             print_info "활성 세션 목록..."
-            docker exec ${CONTAINER_NAME} bash -l -c "
-                echo \"SELECT SID, SERIAL#, USERNAME, STATUS, PROGRAM FROM V\\\$SESSION WHERE STATUS = 'ACTIVE' AND USERNAME IS NOT NULL ORDER BY SID;\" | \
-                sqlplus -s sys/oracle@localhost:1521/XE as sysdba"
+            docker exec ${CONTAINER_NAME} bash -l -c "su - oracle -c \"
+                echo \"SELECT SID, SERIAL#, USERNAME, STATUS, PROGRAM FROM V\\$SESSION WHERE STATUS = 'ACTIVE' AND USERNAME IS NOT NULL ORDER BY SID;\" | \
+                sqlplus -s / as sysdba\""
             ;;
         2)
             print_info "테이블스페이스 상태..."
-            docker exec ${CONTAINER_NAME} bash -l -c "
-                echo 'SELECT TABLESPACE_NAME, ROUND(BYTES/(1024*1024),2) MB_SIZE, ROUND((BYTES-FREE_BYTES)/(1024*1024),2) MB_USED, ROUND(((BYTES-FREE_BYTES)/BYTES)*100,2) PCT_USED FROM (SELECT DF.TABLESPACE_NAME, DF.BYTES, NVL(FS.BYTES,0) FREE_BYTES FROM (SELECT TABLESPACE_NAME, SUM(BYTES) BYTES FROM DBA_DATA_FILES GROUP BY TABLESPACE_NAME) DF LEFT JOIN (SELECT TABLESPACE_NAME, SUM(BYTES) BYTES FROM DBA_FREE_SPACE GROUP BY TABLESPACE_NAME) FS ON DF.TABLESPACE_NAME = FS.TABLESPACE_NAME) ORDER BY PCT_USED DESC;' | \
-                sqlplus -s sys/oracle@localhost:1521/XE as sysdba"
+            docker exec ${CONTAINER_NAME} bash -l -c "su - oracle -c \"
+                echo 'SELECT TABLESPACE_NAME, ROUND(BYTES/(1024*1024),2) MB_SIZE, ROUND((BYTES-FREE_BYTES)/(1024*1024),2) MB_USED, ROUND(((BYTES-FREE_BYTES)/BYTES)*100,2) PCT_USED FROM (SELECT TABLESPACE_NAME, SUM(BYTES) BYTES FROM DBA_DATA_FILES GROUP BY TABLESPACE_NAME) DF LEFT JOIN (SELECT TABLESPACE_NAME, SUM(BYTES) BYTES FROM DBA_FREE_SPACE GROUP BY TABLESPACE_NAME) FS ON DF.TABLESPACE_NAME = FS.TABLESPACE_NAME) ORDER BY PCT_USED DESC;' | \
+                sqlplus -s / as sysdba\""
             ;;
         3)
             print_info "메모리 사용 현황..."
             print_section "SGA 정보"
-            docker exec ${CONTAINER_NAME} bash -l -c "
+            docker exec ${CONTAINER_NAME} bash -l -c "su - oracle -c \"
                 echo 'SELECT NAME, VALUE/(1024*1024) MB FROM V\$SGA ORDER BY VALUE DESC;' | \
-                sqlplus -s sys/oracle@localhost:1521/XE as sysdba" 2>/dev/null
+                sqlplus -s / as sysdba\"" 2>/dev/null
             echo ""
             print_section "프로세스 메모리"
             docker exec ${CONTAINER_NAME} ps aux | grep xe_ | grep -v grep | awk '{sum += $6} END {printf "총 메모리 사용량: %.2f MB\n", sum/1024}' 2>/dev/null || echo "메모리 정보를 가져올 수 없습니다."
             ;;
         4)
             print_info "테이블 락 확인..."
-            docker exec ${CONTAINER_NAME} bash -l -c "
+            docker exec ${CONTAINER_NAME} bash -l -c "su - oracle -c \"
                 echo 'SELECT S.SID, S.SERIAL#, S.USERNAME, O.OBJECT_NAME, L.LOCKED_MODE FROM V\$LOCKED_OBJECT L, V\$SESSION S, DBA_OBJECTS O WHERE L.SESSION_ID = S.SID AND L.OBJECT_ID = O.OBJECT_ID ORDER BY S.SID;' | \
-                sqlplus -s sys/oracle@localhost:1521/XE as sysdba"
+                sqlplus -s / as sysdba\""
             ;;
         0) return ;;
         *) print_error "잘못된 선택입니다." ;;
@@ -235,16 +241,17 @@ sql_connect() {
         case "$choice" in
             1)
                 username="sys"
-                password="oracle"
+                # 비밀번호는 기본값을 화면에 표시하지 않음
+                read_input "비밀번호" "${NEW_SYS_PASSWORD:-${SYS_PASSWORD:-oracle}}" password "true"
                 ;;
             2)
                 username="system"
-                password="oracle"
+                read_input "비밀번호" "${NEW_SYSTEM_PASSWORD:-${SYSTEM_PASSWORD:-oracle}}" password "true"
                 ;;
             3)
-                # .env 값을 기본값으로 사용
-                read_input "사용자명" "$USER" username
-                read_input "비밀번호" "$PASSWORD" password "true"
+                # .env 기본값 사용 (APP_USER/APP_PASSWORD)
+                read_input "사용자명" "$APP_USER" username
+                read_input "비밀번호" "$APP_PASSWORD" password "true"
                 ;;
             *)
                 print_error "잘못된 선택입니다."
@@ -254,10 +261,12 @@ sql_connect() {
     elif [ $# -eq 1 ]; then
         # 사용자명만 제공된 경우
         username="$1"
-        if [ "$username" = "sys" ] || [ "$username" = "system" ]; then
-            password="oracle"
+        if [ "$username" = "sys" ]; then
+            read_input "비밀번호" "${NEW_SYS_PASSWORD:-${SYS_PASSWORD:-oracle}}" password "true"
+        elif [ "$username" = "system" ]; then
+            read_input "비밀번호" "${NEW_SYSTEM_PASSWORD:-${SYSTEM_PASSWORD:-oracle}}" password "true"
         else
-            read_input "비밀번호" "$PASSWORD" password "true"
+            read_input "비밀번호" "$APP_PASSWORD" password "true"
         fi
     fi
     
@@ -311,14 +320,14 @@ show_database_status() {
         fi
         
         # 데이터베이스 상태
-        if docker exec ${CONTAINER_NAME} bash -l -c "echo -e 'SELECT status FROM v\$instance;\nEXIT;' | sqlplus -s sys/oracle@localhost:1521/XE as sysdba" 2>/dev/null | grep -q "OPEN"; then
+        if docker exec ${CONTAINER_NAME} bash -l -c "su - oracle -c \"echo -e 'SELECT status FROM v\\$instance;\\nEXIT;' | sqlplus -s / as sysdba\"" 2>/dev/null | grep -q "OPEN"; then
             print_info "데이터베이스 상태: OPEN"
         else
             print_warning "데이터베이스 상태: MOUNTED 또는 CLOSED"
         fi
         
         # 활성 세션 수
-        ACTIVE_SESSIONS=$(docker exec ${CONTAINER_NAME} bash -l -c "echo -e 'SELECT COUNT(*) FROM V\$SESSION WHERE STATUS = \'ACTIVE\';\nEXIT;' | sqlplus -s sys/oracle@localhost:1521/XE as sysdba" 2>/dev/null | grep -E '^[0-9]+$' | head -1)
+        ACTIVE_SESSIONS=$(docker exec ${CONTAINER_NAME} bash -l -c "su - oracle -c \"echo -e 'SELECT COUNT(*) FROM V\\$SESSION WHERE STATUS = \\\'ACTIVE\\\';\\nEXIT;' | sqlplus -s / as sysdba\"" 2>/dev/null | grep -E '^[0-9]+$' | head -1)
         if [ -n "$ACTIVE_SESSIONS" ]; then
             print_info "활성 세션 수: ${ACTIVE_SESSIONS}개"
         fi
@@ -326,7 +335,7 @@ show_database_status() {
         # 테이블스페이스 사용률
         echo ""
         print_section "테이블스페이스 상태"
-        docker exec ${CONTAINER_NAME} bash -l -c "echo -e 'SELECT TABLESPACE_NAME, ROUND(USED_PERCENT, 1) AS USED_PCT FROM DBA_TABLESPACE_USAGE_METRICS ORDER BY USED_PERCENT DESC;\nEXIT;' | sqlplus -s sys/oracle@localhost:1521/XE as sysdba" 2>/dev/null | grep -E '^[A-Z]' | head -5
+        docker exec ${CONTAINER_NAME} bash -l -c "su - oracle -c \"echo -e 'SELECT TABLESPACE_NAME, ROUND(USED_PERCENT, 1) AS USED_PCT FROM DBA_TABLESPACE_USAGE_METRICS ORDER BY USED_PERCENT DESC;\\nEXIT;' | sqlplus -s / as sysdba\"" 2>/dev/null | grep -E '^[A-Z]' | head -5
         
         echo ""
         print_section "로그 파일 위치"
@@ -383,7 +392,7 @@ case "$1" in
     start)
         check_container "$CONTAINER_NAME"
         print_info "데이터베이스를 시작합니다..."
-        exec_oracle ${CONTAINER_NAME} "sqlplus sys/oracle@localhost:1521/XE as sysdba <<EOF
+        exec_oracle ${CONTAINER_NAME} "sqlplus sys/${NEW_SYS_PASSWORD:-${SYS_PASSWORD}}@${ORACLE_HOST}:${ORACLE_PORT}/${ORACLE_SERVICE_NAME} as sysdba <<EOF
 STARTUP;
 EXIT;
 EOF"
@@ -392,7 +401,7 @@ EOF"
     stop)
         check_container "$CONTAINER_NAME"
         print_warning "데이터베이스를 중지합니다..."
-        exec_oracle ${CONTAINER_NAME} "sqlplus sys/oracle@localhost:1521/XE as sysdba <<EOF
+        exec_oracle ${CONTAINER_NAME} "sqlplus sys/${NEW_SYS_PASSWORD:-${SYS_PASSWORD}}@${ORACLE_HOST}:${ORACLE_PORT}/${ORACLE_SERVICE_NAME} as sysdba <<EOF
 SHUTDOWN IMMEDIATE;
 EXIT;
 EOF"
@@ -401,7 +410,7 @@ EOF"
     restart)
         check_container "$CONTAINER_NAME"
         print_warning "데이터베이스를 재시작합니다..."
-        exec_oracle ${CONTAINER_NAME} "sqlplus sys/oracle@localhost:1521/XE as sysdba <<EOF
+        exec_oracle ${CONTAINER_NAME} "sqlplus sys/${NEW_SYS_PASSWORD:-${SYS_PASSWORD}}@${ORACLE_HOST}:${ORACLE_PORT}/${ORACLE_SERVICE_NAME} as sysdba <<EOF
 SHUTDOWN IMMEDIATE;
 STARTUP;
 EXIT;
@@ -440,17 +449,17 @@ EOF"
     sessions)
         check_container "$CONTAINER_NAME"
         print_info "활성 세션 목록..."
-        docker exec ${CONTAINER_NAME} bash -l -c "
-            echo \"SELECT SID, SERIAL#, USERNAME, STATUS, PROGRAM FROM V\\\$SESSION WHERE STATUS = 'ACTIVE' AND USERNAME IS NOT NULL ORDER BY SID;\" | \
-            sqlplus -s sys/oracle@localhost:1521/XE as sysdba"
+        docker exec ${CONTAINER_NAME} bash -l -c "su - oracle -c \"
+            echo \"SELECT SID, SERIAL#, USERNAME, STATUS, PROGRAM FROM V\\$SESSION WHERE STATUS = 'ACTIVE' AND USERNAME IS NOT NULL ORDER BY SID;\" | \
+            sqlplus -s / as sysdba\""
         ;;
     
     tablespaces)
         check_container "$CONTAINER_NAME"
         print_info "테이블스페이스 상태..."
-        docker exec ${CONTAINER_NAME} bash -l -c "
-            echo 'SELECT TABLESPACE_NAME, ROUND(BYTES/(1024*1024),2) MB_SIZE, ROUND((BYTES-FREE_BYTES)/(1024*1024),2) MB_USED, ROUND(((BYTES-FREE_BYTES)/BYTES)*100,2) PCT_USED FROM (SELECT DF.TABLESPACE_NAME, DF.BYTES, NVL(FS.BYTES,0) FREE_BYTES FROM (SELECT TABLESPACE_NAME, SUM(BYTES) BYTES FROM DBA_DATA_FILES GROUP BY TABLESPACE_NAME) DF LEFT JOIN (SELECT TABLESPACE_NAME, SUM(BYTES) BYTES FROM DBA_FREE_SPACE GROUP BY TABLESPACE_NAME) FS ON DF.TABLESPACE_NAME = FS.TABLESPACE_NAME) ORDER BY PCT_USED DESC;' | \
-            sqlplus -s sys/oracle@localhost:1521/XE as sysdba"
+        docker exec ${CONTAINER_NAME} bash -l -c "su - oracle -c \"
+            echo 'SELECT TABLESPACE_NAME, ROUND(BYTES/(1024*1024),2) MB_SIZE, ROUND((BYTES-FREE_BYTES)/(1024*1024),2) MB_USED, ROUND(((BYTES-FREE_BYTES)/BYTES)*100,2) PCT_USED FROM (SELECT TABLESPACE_NAME, SUM(BYTES) BYTES FROM DBA_DATA_FILES GROUP BY TABLESPACE_NAME) DF LEFT JOIN (SELECT TABLESPACE_NAME, SUM(BYTES) BYTES FROM DBA_FREE_SPACE GROUP BY TABLESPACE_NAME) FS ON DF.TABLESPACE_NAME = FS.TABLESPACE_NAME) ORDER BY PCT_USED DESC;' | \
+            sqlplus -s / as sysdba\""
         ;;
     
     memory)
@@ -458,9 +467,9 @@ EOF"
         print_info "메모리 사용 현황..."
         echo ""
         print_section "SGA 정보"
-        docker exec ${CONTAINER_NAME} bash -l -c "
+        docker exec ${CONTAINER_NAME} bash -l -c "su - oracle -c \"
             echo 'SELECT NAME, VALUE/(1024*1024) MB FROM V\$SGA ORDER BY VALUE DESC;' | \
-            sqlplus -s sys/oracle@localhost:1521/XE as sysdba" 2>/dev/null
+            sqlplus -s / as sysdba\"" 2>/dev/null
         echo ""
         print_section "프로세스 메모리"
         docker exec ${CONTAINER_NAME} ps aux | grep xe_ | grep -v grep | awk '{sum += $6} END {printf "총 메모리 사용량: %.2f MB\n", sum/1024}' 2>/dev/null || echo "메모리 정보를 가져올 수 없습니다."
@@ -469,9 +478,9 @@ EOF"
     locks)
         check_container "$CONTAINER_NAME"
         print_info "테이블 락 확인..."
-        docker exec ${CONTAINER_NAME} bash -l -c "
+        docker exec ${CONTAINER_NAME} bash -l -c "su - oracle -c \"
             echo 'SELECT S.SID, S.SERIAL#, S.USERNAME, O.OBJECT_NAME, L.LOCKED_MODE FROM V\$LOCKED_OBJECT L, V\$SESSION S, DBA_OBJECTS O WHERE L.SESSION_ID = S.SID AND L.OBJECT_ID = O.OBJECT_ID ORDER BY S.SID;' | \
-            sqlplus -s sys/oracle@localhost:1521/XE as sysdba"
+            sqlplus -s / as sysdba\""
         ;;
 
     "")

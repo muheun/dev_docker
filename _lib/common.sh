@@ -32,11 +32,15 @@ read_input() {
     local is_password="${4:-false}"
     local input_value=""
     
-    # 프롬프트 표시
-    if [ -n "$default" ]; then
-        echo -e -n "${CYAN}${prompt}${NC} [${YELLOW}${default}${NC}]: "
-    else
+    # 프롬프트 표시 (비밀번호의 경우 기본값은 화면에 표시하지 않음)
+    if [ "$is_password" = "true" ]; then
         echo -e -n "${CYAN}${prompt}${NC}: "
+    else
+        if [ -n "$default" ]; then
+            echo -e -n "${CYAN}${prompt}${NC} [${YELLOW}${default}${NC}]: "
+        else
+            echo -e -n "${CYAN}${prompt}${NC}: "
+        fi
     fi
     
     # 입력 받기

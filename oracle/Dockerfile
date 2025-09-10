@@ -39,9 +39,9 @@ RUN echo '' >> /root/.bashrc && \
 
 # Named Volume을 사용하므로 빌드 시점 백업 불필요
 
-# startup-wrapper.sh 추가 (데이터 디렉토리 권한 자동 수정)
-COPY scripts/startup-wrapper.sh /usr/local/bin/startup-wrapper.sh
-RUN chmod +x /usr/local/bin/startup-wrapper.sh
+# docker-entrypoint.sh 추가 (컨테이너 엔트리포인트)
+COPY scripts/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 
-# CMD 변경하여 wrapper 스크립트 사용
-CMD ["/bin/sh", "-c", "/usr/local/bin/startup-wrapper.sh"]
+# 컨테이너 엔트리포인트 스크립트를 사용하여 DB 시작 및 상태 로그 후 유지
+CMD ["/bin/sh", "-c", "/usr/local/bin/docker-entrypoint.sh"]
