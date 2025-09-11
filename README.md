@@ -1,136 +1,35 @@
-# Docker 개발 환경
+# dev_docker — 개발용 빠른 DB Docker 설치 모음
 
-Docker를 사용한 로컬 개발용 데이터베이스 환경입니다.
+이 프로젝트는 개발 목적으로 다양한 데이터베이스를 빠르게 실행·중지할 수 있도록 돕는 Docker 구성 모음입니다.
+예: Oracle, MariaDB, Qdrant, Tibero 등
 
-## 지원 서비스
+- 각 서비스는 독립 디렉터리로 제공됩니다.
+- 개발 편의 위주의 기본 설정과 예시 스크립트를 포함합니다.
 
-- **MariaDB**: 관계형 데이터베이스
-- **PostgreSQL**: 관계형 데이터베이스
-- **Redis**: 인메모리 데이터 구조 저장소
-- **Tibero**: 엔터프라이즈 관계형 데이터베이스 (라이센스 필요)
+## 빠른 시작 (공통 규칙)
 
-## 프로젝트 구조
-
-각 서비스는 독립적으로 구성되어 있습니다:
-
-```
-service/
-├── .env                    # 서비스별 환경변수
-├── docker-compose.yml      # Docker Compose 설정
-├── Dockerfile              # Docker 이미지 정의
-├── scripts/               # 관리 스크립트
-│   ├── start.sh          # 서비스 시작
-│   ├── stop.sh           # 서비스 중지
-│   ├── cli.sh            # CLI 도구
-│   ├── backup.sh         # 백업
-│   ├── restore.sh        # 복원
-│   └── create-user.sh    # 사용자 생성
-├── data/                 # 데이터 파일 (gitignore)
-├── dump/                 # 백업 파일
-└── init/                 # 초기화 스크립트
-```
-
-## 빠른 시작
-
-### 1. 개별 서비스 시작
+1) 서비스 디렉터리로 이동
+2) `.env.example`을 `.env`로 복사한 뒤 필요한 값을 수정
+3) `start.sh`로 컨테이너 실행, `stop.sh`로 중지/삭제
 
 ```bash
-# MariaDB 시작
-cd mariadb
-./scripts/start.sh
+# 예시: Oracle 서비스 실행
+cd oracle
+cp .env.example .env
+./scripts/start.sh        # 컨테이너 실행
 
-# PostgreSQL 시작
-cd postgres
-./scripts/start.sh
-
-# Redis 시작
-cd redis
-./scripts/start.sh
-
-# Tibero 시작 (라이센스 필요)
-cd tibero
-./scripts/start.sh
-./scripts/1.init.sh        # 첫 실행 시 초기화 필요
-./scripts/2.1.create-user.sh # 사용자 생성
+# 중지/삭제
+./scripts/stop.sh         # 중지만
+./scripts/stop.sh --down  # 중지 + 컨테이너/네트워크 정리
 ```
 
-### 2. CLI 사용
+## 공통 요구 사항
+- Docker & Docker Compose 설치 필요
+- 일부 서비스는 최초 실행 시 초기화 시간이 소요될 수 있습니다.
 
-```bash
-# MariaDB SQL 접속
-cd mariadb
-./scripts/cli.sh sql
+## 디렉터리별 안내
+각 서비스 디렉터리 내 README.md에서 상세한 사용법(포트, 계정, 백업/복원, CLI 등)을 확인하세요.
 
-# PostgreSQL SQL 접속
-cd postgres
-./scripts/cli.sh sql
-
-# Redis CLI 접속
-cd redis
-./scripts/cli.sh cli
-
-# Tibero SQL 접속
-cd tibero
-./scripts/cli.sh sql
-```
-
-## 서비스별 정보
-
-### MariaDB
-- 포트: 13306
-- 기본 데이터베이스: devdb
-- 기본 사용자: devuser / dev123!
-- Root 비밀번호: root123!
-
-### PostgreSQL
-- 포트: 15432
-- 기본 데이터베이스: devdb
-- 기본 사용자: devuser / dev123!
-
-### Redis
-- 포트: 16379
-- 비밀번호: dev123!
-
-### Tibero
-- 포트: 18629 (리스너: 18630)
-- SID: devdb
-- 기본 사용자: devuser / dev123!
-- **주의**: 라이센스 파일 필요 (tibero/license/license.xml)
-
-## 백업 및 복원
-
-각 서비스는 자체 백업/복원 기능을 제공합니다:
-
-```bash
-# 백업
-cd mariadb
-./scripts/backup.sh
-
-# 복원
-./scripts/restore.sh
-```
-
-## 새 인스턴스 추가
-
-서비스 폴더를 복사하고 .env 파일만 수정하면 됩니다:
-
-```bash
-# MariaDB 두 번째 인스턴스 생성
-cp -r mariadb mariadb2
-cd mariadb2
-
-# .env 편집 (포트와 컨테이너 이름 변경)
-vim .env
-# PORT=13307
-# CONTAINER_NAME=dev-mariadb2
-
-# 시작
-./scripts/start.sh
-```
-
-## 주의사항
-
-1. 이것은 개발 환경용입니다. 프로덕션에서 사용하지 마세요.
-2. 기본 비밀번호가 설정되어 있습니다. 필요시 변경하세요.
-3. data/ 폴더는 git에서 무시됩니다.
-4. Tibero는 상용 라이센스가 필요합니다.
+## 주의 사항
+- 이 저장소는 개발 환경용입니다. 운영 환경에서는 보안/성능 설정을 별도로 강화하세요.
+- 데이터는 각 서비스의 데이터 디렉터리(또는 볼륨)에 유지됩니다. 중요한 데이터는 주기적으로 백업하세요.
