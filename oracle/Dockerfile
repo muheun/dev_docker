@@ -1,13 +1,18 @@
 # Oracle 11g XE 이미지 사용
 FROM wnameless/oracle-xe-11g-r2:latest
 
-# 개발 도구만 최소한으로 설치
+# 시간대 설정 (Asia/Seoul)
+ENV TZ=Asia/Seoul
+RUN ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone
+
+# 개발 도구만 최소한으로 설치 + tzdata
 RUN apt-get update && \
     apt-get install -y \
         vim \
         pv \
         net-tools \
         procps \
+        tzdata \
     && rm -rf /var/lib/apt/lists/*
 
 # Oracle 환경변수를 시스템 전체에 영구 설정
