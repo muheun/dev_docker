@@ -1,4 +1,4 @@
-FROM postgres:16
+FROM postgres:18
 
 # 개발 도구 설치
 RUN apt-get update && \
